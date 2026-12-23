@@ -349,11 +349,11 @@ var audioBoard = Model.Build(Parser.Parse(
     "scene open 4s\n  claim \"x\"\n  show grid\n  caption \"x\"\n  voice \"hello\"\n  expect title visible\n" +
     "scene close 5s\n  claim \"y\"\n  show title\n  caption \"y\"\n  voice \"bye\"\n  expect title visible\n"));
 var audioPlan = AudioPlanner.Plan(audioBoard, "youtube");
-Assert(audioPlan.Lines.Count == 2 && audioPlan.Lines[1].StartSeconds == 4
+Assert(audioPlan.Lines.Count == 2 && audioPlan.Lines[1].StartSeconds == 4.3
     && audioPlan.MusicFile == "bgm.mp3", "audio plan places voice at scene starts");
 var graph = AudioPlanner.FilterGraph(audioPlan, 9);
 Assert(graph.Contains("sidechaincompress") && graph.Contains("loudnorm")
-    && graph.Contains("adelay=4000"), "filter graph ducks music and normalises");
+    && graph.Contains("adelay=4300"), "filter graph ducks music and normalises");
 
 
 var clipTmp = Directory.CreateDirectory(
@@ -641,6 +641,40 @@ Assert(markFilm.Scenes[0].Marks is [{ From: 1, To: 3, Place.X: 0.5 }]
     && new SceneEncoder(1280, 720, markTmp, null).Filters(0, markFilm, markFilm.Scenes[0]).Contains("enable='between(t,1,3)'"),
     "a mark is drawn while it is pointed at");
 Directory.Delete(markTmp, recursive: true);
+
+
+// Narration starts with the gesture it is written before, and has to fit its scene.
+var spoken = AudioPlanner.Plan(Model.Build(Parser.Parse(
+    "scene a 5s\n  voice \"one\"\n  do point at \"x\"\n  voice \"two\"\n  do press \"up\"\n  voice \"three\"\nscene b 5s\n  voice \"four\"\n")), null).Lines;
+Assert(spoken.Select(l => Math.Round(l.StartSeconds, 3)).SequenceEqual([0.3, 2.6, 2.9, 5.3]), "narration starts with its gesture");
+var settledVoice = AudioPlanner.Settle(spoken, [1, 1, 1, 1]);
+Assert(settledVoice.Problems.Count == 0 && Math.Round(settledVoice.Lines[2].StartSeconds, 3) == 3.75, "a line waits for the one before it");
+Assert(AudioPlanner.Settle(spoken, [1, 1, 2, 1]).Problems is [var late] && late.Contains("'a'") && late.Contains("0.8s"), "a line that does not fit its scene is named");
+Assert(Codes("film f\n  narrator nobody\n").Contains("ripresa152") && !Codes("film f\n  narrator af_heart\n").Any(c => c is "ripresa152" or "ripresa121"),
+    "the narrator is one of the voices");
+Assert(KokoroVoice.CanRead("It’s 5 € … no") is false && KokoroVoice.CanRead("It’s ready…") && !KokoroVoice.CanRead("こんにちは"), "Kokoro is given only what it reads");
+var noVoice = Directory.CreateTempSubdirectory("ripresa-voice-").FullName;
+Assert(!Codes("film f\n  narrator aiden\n").Contains("ripresa152")
+    && new Narrator("aiden", noVoice).Say(["Hello"], noVoice) is [{ WavPath: null, Problem: { } absent }] && absent.Contains("Get-Voice.ps1 qwen"),
+    "a voice asked for by name is not replaced by another");
+File.WriteAllBytes(Narrator.FileOf(new QwenVoice(noVoice, "aiden"), "Hello", noVoice), [0]);
+Assert(new Narrator("aiden", noVoice).Say(["Hello", "Hello"], noVoice) is [{ WavPath: not null }, { WavPath: not null }], "a line said before is not said again");
+Directory.Delete(noVoice, recursive: true);
+var wavTmp = Path.GetTempFileName();
+File.WriteAllBytes(wavTmp, [.. "RIFF"u8, 0, 0, 0, 0, .. "WAVEfmt "u8, 16, 0, 0, 0, 1, 0, 1, 0, .. BitConverter.GetBytes(8), .. BitConverter.GetBytes(16), 2, 0, 16, 0, .. "data"u8, .. BitConverter.GetBytes(24), .. new byte[24]]);
+Assert(Narrator.Seconds(wavTmp) == 1.5, "how long a line takes is read from its file");
+File.Delete(wavTmp);
+
+
+// The keys are shown when they were really pressed, not when they were planned.
+var lateTmp = Directory.CreateTempSubdirectory("ripresa-late-").FullName;
+File.WriteAllBytes(Path.Combine(lateTmp, "a.mp4"), [0]);
+var lateBoard = Model.Build(Parser.Parse("scene a 6s\n  do go after \"x\"\n  do press \"up\" 2 times\n"));
+File.WriteAllText(Path.Combine(lateTmp, "a.times.json"), "[[0.8],[2.5,3.25]]");
+Assert(Renderer.Compile(lateBoard, null, lateTmp).Scenes[0].Keys!.Select(k => k.From).SequenceEqual([2.5, 3.25]), "keys are shown when they were pressed");
+File.Delete(Path.Combine(lateTmp, "a.times.json"));
+Assert(Renderer.Compile(lateBoard, null, lateTmp).Scenes[0].Keys!.Select(k => k.From).SequenceEqual([1.7, 2.6]), "a take without times goes by the plan");
+Directory.Delete(lateTmp, recursive: true);
 
 Console.WriteLine(failures == 0 ? "all tests passed." : $"{failures} failure(s).");
 return failures == 0 ? 0 : 1;

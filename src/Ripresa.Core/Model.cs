@@ -62,6 +62,8 @@ public sealed record Film(string Name, IReadOnlyList<Clause> Clauses,
     // same storyboard shows the same screen. Adapters pass them to the
     // product as RIPRESA_SEED / RIPRESA_FROZEN_AT environment variables.
     public string? Seed => Clauses.FirstOrDefault(c => c.Keyword == "seed")?.RestText.Trim();
+    // Who reads the voice lines; one of Voice.cs's Narrator.Names.
+    public string? Narrator => Clauses.FirstOrDefault(c => c.Keyword == "narrator")?.RestText.Trim();
     public string? FrozenAt => Clauses.FirstOrDefault(c => c.Keyword == "freeze")?.FirstString;
 }
 

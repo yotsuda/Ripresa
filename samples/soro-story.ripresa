@@ -1,0 +1,119 @@
+# One question, answered in one book from its first line to its last, filmed in the real editor.
+# Film with: ripresa record samples/soro-story.ripresa --out <dir> --adapter soro --soro-cli <soro.exe> --extension yotsuda.soro
+film soro-story
+  title "Soro"
+  audience "developers who work with CSV files, and their AI"
+  promise "Spreadsheets as text, next to your CSV"
+  format narrated 16:9 74s
+  narrator aiden
+  seed 42
+
+scene question 8s
+  claim "The orders are a plain CSV file, shown as a table"
+  do open "demo-soro/orders.csv"
+  do vscode.command "soro.openGrid"
+  voice "Here are four thousand orders, in a plain CSV file. And one question: how is each region doing?"
+  show table
+  caption "4,604 orders. How is each region doing?"
+  camera wide then push table
+  expect rows > 4000
+
+scene amount 10s
+  claim "A formula is written once for the whole column"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "demo-soro/story.soro"
+  do vscode.command "soro.showTable" "{file}" "orders"
+  do vscode.command "workbench.action.decreaseViewWidth"
+  voice "Every order has a quantity and a price, but no amount. So we write one line, and the whole column is there."
+  do go after "col price : USD"
+  do press "enter"
+  do type "col amount = qty * price"
+  do press "escape"
+  show table
+  caption "One line adds the amount to every order"
+  camera push editor then push table
+  expect text "  col amount = qty * price" visible
+  expect check passes
+
+scene months 15s
+  claim "Four lines add the amounts up by month and region"
+  voice "Next, we add those amounts up, by month, and by region."
+  do go after "Each region, month by month"
+  do press "enter"
+  do type "pivot monthly from orders"
+  do press "enter"
+  do type "rows month"
+  do press "enter"
+  do type "across region"
+  do press "enter"
+  voice "Four short lines, and there's a new table."
+  do type "cell sum(amount)"
+  do press "escape"
+  do point at "monthly" in preview
+  do vscode.command "soro.showTable" "{file}" "monthly"
+  show table
+  caption "Add them up by month and region"
+  camera push editor then wide then hold
+  expect text "  cell sum(amount)" visible
+  expect check passes
+
+scene chart 9s
+  claim "One line of text asks for a chart"
+  voice "That's a lot of numbers to read, so we ask for a chart."
+  do go after "The same as a chart"
+  do press "enter"
+  do type "chart trend from monthly"
+  do press "escape"
+  do point at "trend" in preview
+  show table
+  caption "Too many numbers? Ask for a chart"
+  camera push editor then wide
+  expect text "chart trend from monthly" visible
+  expect check passes
+
+scene answer 8s
+  claim "The chart shows how each region is doing"
+  voice "And there's the answer: East leads, and sales peak every December."
+  do vscode.command "soro.showTable" "{file}" "trend"
+  do go after "chart trend from monthly"
+  do press "enter"
+  do type "kind line"
+  do press "escape"
+  show chart
+  caption "East leads. Sales peak every December."
+  camera wide then push chart
+  expect text "  kind line" visible
+  expect check passes
+
+scene look 7s
+  claim "One key changes the colors of the chart"
+  voice "If the colors aren't yours, one key goes through the others."
+  do go after "kind line"
+  do press "enter"
+  do type "colors dusk"
+  do press "escape"
+  do press "ctrl+shift+down" 3 times
+  show chart
+  caption "Restyle it with one key"
+  camera push chart
+  expect text "colors night" visible
+  expect check passes
+
+scene slip 10s
+  claim "Dollars and plain numbers cannot be added"
+  voice "And if we slip, and add pieces to dollars, So-ro doesn't guess. It says what's wrong, and where."
+  do vscode.command "soro.showTable" "{file}" "orders"
+  do go after "qty * price"
+  do type " + qty"
+  do press "escape"
+  do point at "cannot add a number in USD" in preview
+  show diagnostics
+  caption "Dollars + pieces? Soro stops you"
+  camera wide then push diagnostics
+  expect diagnostic contains "USD"
+
+scene closing 7s
+  claim "Spreadsheets as text, next to your CSV"
+  voice "The data stays in its CSV, and the spreadsheet is just text. That's So-ro."
+  show title
+  expect title visible

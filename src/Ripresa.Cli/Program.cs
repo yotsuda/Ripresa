@@ -270,18 +270,35 @@ switch (args[0])
             {
                 var audioInputs = new StringBuilder();
                 var lines = new List<VoiceLine>();
-                var tts = new OsTts();
-                for (var i = 0; i < plan.Lines.Count; i++)
+                var lengths = new List<double>();
+                var narrator = new Narrator(board.Film?.Narrator);
+                var said = narrator.Say([.. plan.Lines.Select(l => l.Text)], Path.GetFullPath(framesDir), Console.WriteLine);
+                foreach (var (line, (wav, voiceError)) in plan.Lines.Zip(said))
                 {
-                    var wav = Path.GetFullPath(Path.Combine(framesDir, $"voice-{i}.wav"));
-                    if (tts.TrySynthesize(plan.Lines[i].Text, wav, out var ttsError))
+                    if (wav is null)
                     {
-                        audioInputs.Append($"-i \"{wav}\" ");
-                        lines.Add(plan.Lines[i]);
+                        // Who asked for a voice by name does not want the film without it.
+                        if (board.Film?.Narrator is not null)
+                        {
+                            Console.Error.WriteLine($"narration: scene '{line.Scene}' not spoken: {voiceError}");
+                            return 1;
+                        }
+                        Console.WriteLine($"warning: narration for scene '{line.Scene}' not spoken: {voiceError}");
+                        continue;
                     }
-                    else Console.WriteLine(
-                        $"warning: narration for scene '{plan.Lines[i].Scene}' not synthesised: {ttsError}");
+                    audioInputs.Append($"-i \"{wav}\" ");
+                    lines.Add(line);
+                    lengths.Add(Narrator.Seconds(wav));
                 }
+                var (settled, tooLong) = AudioPlanner.Settle(lines, lengths);
+                if (tooLong.Count > 0)
+                {
+                    foreach (var problem in tooLong) Console.Error.WriteLine("narration: " + problem);
+                    return 1;
+                }
+                for (var i = 0; i < settled.Count; i++)
+                    Console.WriteLine(FormattableString.Invariant($"voice {settled[i].StartSeconds,6:0.00}s +{lengths[i]:0.00}s \"{settled[i].Text}\""));
+                if (narrator.SpokenBy.Count > 0) Console.WriteLine("spoken by " + string.Join(", ", narrator.SpokenBy));
                 string? musicPath = null;
                 if (plan.MusicFile is { } music)
                 {
@@ -294,7 +311,7 @@ switch (args[0])
                     }
                     else Console.WriteLine($"warning: music file not found: {music}");
                 }
-                var effective = new AudioPlan(lines, musicPath);
+                var effective = new AudioPlan(settled, musicPath);
                 if (effective.HasAudio)
                 {
                     var graph = AudioPlanner.FilterGraph(effective,
@@ -302,7 +319,7 @@ switch (args[0])
                     audioArgs = audioInputs.ToString();
                     filter += ";" + graph;
                     // The picture sets the length: narration that ends early must not cut it.
-                    audioMap = FormattableString.Invariant($" -map \"[aout]\" -c:a aac -t {timeline.TotalSeconds:0.###}");
+                    audioMap = FormattableString.Invariant($" -map \"[aout]\" -c:a aac -b:a 192k -ar 48000 -ac 2 -t {timeline.TotalSeconds:0.###}");
                     Console.WriteLine($"audio: {lines.Count} narration line(s)" +
                         (musicPath is not null ? ", music ducked under voice" : "") +
                         ", loudnorm -16 LUFS");

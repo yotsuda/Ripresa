@@ -29,11 +29,14 @@ public sealed class WindowText(int port)
     public (Place? Place, string? Problem) Find(string text, string? surface, TimeSpan patience)
     {
         var until = DateTime.UtcNow + patience;
+        Place? before = null;
         while (true)
         {
             var found = Task.Run(() => All(text, surface)).GetAwaiter().GetResult();
-            if (found.Count == 1) return (found[0], null);
-            if (DateTime.UtcNow > until)
+            // Seen twice in the same place: what is drawn above it may still be moving it.
+            if (found.Count == 1 && (found[0] == before || DateTime.UtcNow > until)) return (found[0], null);
+            before = found.Count == 1 ? found[0] : null;
+            if (found.Count != 1 && DateTime.UtcNow > until)
                 return (null, found.Count == 0 ? $"\"{text}\" is not to be seen in the {surface ?? "window"}"
                     : $"\"{text}\" is to be seen {found.Count} times in the {surface ?? "window"}; point at a longer text"
                         + (surface is null ? ", or say in preview or in editor" : ""));

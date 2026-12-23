@@ -22,14 +22,20 @@ const ownKeys: Record<string, [command: string, argument?: unknown]> = {
 export class Hand {
   private document: vscode.TextDocument | undefined;
 
+  /** When each gesture of the scene really happened, in seconds from its start: the renderer shows the keys by it. */
+  times: number[][] = [];
+
   /** The file opened last: the gestures are done in it. */
   opened(document: vscode.TextDocument): void { this.document = document; }
 
   async perform(gesture: Gesture, startMs: number): Promise<string> {
     const editor = await this.editor();
+    const done: number[] = [];
+    this.times.push(done);
+    const inTime = async (beat: number) => { done.push(await notTooLate(startMs, beat)); };
     if (gesture.action === 'select' || gesture.action === 'go') {
       const place = this.place(editor.document, gesture);
-      await inTime(startMs + gesture.beats[0] * 1000);
+      await inTime(gesture.beats[0]);
       editor.selection = place;
       editor.revealRange(place, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       return `${gesture.action} at line ${place.start.line + 1}`;
@@ -37,14 +43,17 @@ export class Hand {
     const before = editor.document.getText();
     if (gesture.action === 'type') {
       const characters = gesture.text.split('');
-      for (let i = 0; i < characters.length; i++) {
-        await inTime(startMs + gesture.beats[i] * 1000);
-        await vscode.commands.executeCommand('type', { text: characters[i] });
+      for (let i = 0; i < characters.length;) {
+        // An editor that takes longer for a character than the next one waits is given all that are due by now.
+        const first = i;
+        await inTime(gesture.beats[i++]);
+        while (i < characters.length && startMs + gesture.beats[i] * 1000 <= Date.now()) { await inTime(gesture.beats[i++]); }
+        await vscode.commands.executeCommand('type', { text: characters.slice(first, i).join('') });
       }
     } else {
       const [command, argument] = this.command(gesture.text, editor.document.languageId);
       for (const beat of gesture.beats) {
-        await inTime(startMs + beat * 1000);
+        await inTime(beat);
         await vscode.commands.executeCommand(command, argument);
       }
     }
@@ -114,11 +123,12 @@ function normal(key: string): string {
   return [...parts.slice(0, -1).sort(), parts[parts.length - 1]].join('+');
 }
 
-/** The renderer shows the keys at the planned times, so a take whose editor lagged behind them is no good. */
-async function inTime(ms: number): Promise<void> {
-  await until(ms);
-  const late = Date.now() - ms;
-  if (late > 400) { throw new Error(`the editor did not answer for ${(late / 1000).toFixed(1)} s, so this take is no good; film it again`); }
+/** Waits for a beat and says when it really was. A little late is recorded; a lot, and the scene ends too soon. */
+export async function notTooLate(startMs: number, beat: number): Promise<number> {
+  await until(startMs + beat * 1000);
+  const at = (Date.now() - startMs) / 1000;
+  if (at - beat > 1.5) { throw new Error(`the editor did not answer for ${(at - beat).toFixed(1)} s, so this take is no good; film it again`); }
+  return at;
 }
 
 export async function until(ms: number): Promise<void> {

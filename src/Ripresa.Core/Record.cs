@@ -90,6 +90,7 @@ public static class Recorder
     //   markers/done            extension: replay finished
     //   markers/failed          extension: replay stopped, message inside
     //   frames/<scene>.png|.mp4  the screenshots and clips
+    //   frames/<scene>.times.json  extension: when each gesture really happened
     //   frames/<scene>.marks.json  where what is pointed at was, and when
     //   events.jsonl            written by the extension
     //   environment.json        written here
@@ -124,9 +125,14 @@ public static class Recorder
         StepResult Point(CaptureStep step)
         {
             if (camera is null) return new(false, "only ripresa record --launch can point");
+            var looking = System.Diagnostics.Stopwatch.StartNew();
             var (place, problem) = camera.Find(step.Gesture!.Text, step.Gesture.Target);
             if (place is null) return new(false, problem!);
-            marks.Add(new(step.Beats![0], step.Beats[1], place));
+            // The request says when: a little later than planned if the editor was busy.
+            var from = double.TryParse(File.ReadAllText(Path.Combine(markers, $"step-{step.Index}.request")),
+                System.Globalization.CultureInfo.InvariantCulture, out var at) ? at : step.Beats![0];
+            from += looking.Elapsed.TotalSeconds; // lit up once it is there, not while it is looked for
+            marks.Add(new(from, from + step.Beats![1] - step.Beats[0], place));
             File.WriteAllText(Mark.FileOf(frames, step.Scene), JsonSerializer.Serialize(marks));
             return new(true, $"pointed at \"{step.Gesture.Text}\"");
         }
@@ -164,6 +170,7 @@ public static class Recorder
                     filming = scene;
                     marks.Clear();
                     File.Delete(Mark.FileOf(frames, scene));
+                    File.Delete(Path.Combine(frames, scene + ".times.json"));
                     File.WriteAllText(Path.Combine(markers, scene + ".rolling"), "ok");
                 }
                 if (!File.Exists(Path.Combine(markers, scene + ".ready"))) continue;
@@ -180,6 +187,7 @@ public static class Recorder
                 {
                     File.Delete(clip); // of an earlier take: a clip wins over a picture
                     File.Delete(Mark.FileOf(frames, scene));
+                    File.Delete(Path.Combine(frames, scene + ".times.json"));
                 }
                 photographed.Add(scene);
                 // The size the pictures have, not one that was meant.

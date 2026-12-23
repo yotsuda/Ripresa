@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
-import { Gesture, Hand, until } from './hand';
+import { Gesture, Hand, until, notTooLate } from './hand';
 import { Preview, PreviewMessage } from './preview';
 import { render } from './render';
 
@@ -219,8 +219,8 @@ async function replay(planUri: vscode.Uri): Promise<void> {
     }
     throw new Error(what);
   };
-  const askRecorder = async (index: number): Promise<{ ok: boolean; message: string }> => {
-    await mark(`step-${index}.request`, 'request');
+  const askRecorder = async (index: number, at = 'request'): Promise<{ ok: boolean; message: string }> => {
+    await mark(`step-${index}.request`, at);
     const result = vscode.Uri.joinPath(markers, `step-${index}.result`);
     // Read, not only looked for: a file just put there can still be held for a moment (by a virus scanner, say).
     for (let i = 0; i < 3000; i++) {
@@ -239,6 +239,10 @@ async function replay(planUri: vscode.Uri): Promise<void> {
   const finishScene = async (scene: string, seconds: number): Promise<void> => {
     if (began !== undefined) { await until(began + seconds * 1000 + 300); }
     else { await until(Date.now() + 500); } // let the window finish drawing
+    if (began !== undefined) {
+      await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(base, 'frames', `${scene}.times.json`), Buffer.from(JSON.stringify(hand.times)));
+      hand.times = [];
+    }
     await mark(`${scene}.ready`, String(began ?? 'ready'));
     began = undefined;
     await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 60,
@@ -260,9 +264,11 @@ async function replay(planUri: vscode.Uri): Promise<void> {
           if (began === undefined) { await roll(step.scene); }
           if (step.gesture.action === 'point') {
             // The recorder looks for it; what comes next waits until the viewer has seen it.
-            await until(began! + step.gesture.beats[0] * 1000);
-            ({ ok, message } = await askRecorder(step.index));
-            if (ok) { await until(began! + step.gesture.beats[1] * 1000); }
+            const [from, to] = step.gesture.beats;
+            const at = await notTooLate(began!, from);
+            hand.times.push([at, at + to - from]);
+            ({ ok, message } = await askRecorder(step.index, String(at)));
+            if (ok) { await until(Date.now() + (to - from) * 1000); }
           } else {
             message = await hand.perform(step.gesture, began!);
             await hand.save();

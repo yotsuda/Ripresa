@@ -142,9 +142,11 @@ public static class Check
             foreach (var voice in scene.FindAll("voice"))
             {
                 var text = voice.FirstString ?? "";
-                if (scene.DurationSeconds is { } d and > 0 && text.Length / d > 9.0)
+                // Letters of an alphabet are said faster than Japanese characters.
+                var pace = KokoroVoice.CanRead(text) ? 17.0 : 9.0;
+                if (scene.DurationSeconds is { } d and > 0 && text.Length / d > pace)
                     diags.Add(At(voice.Node, "ripresa151", Severity.Warning,
-                        $"Narration needs {text.Length / d:F1} chars/sec; about 9 is a calm speaking pace."));
+                        $"Narration needs {text.Length / d:F1} chars/sec; about {pace:F0} is a calm speaking pace."));
             }
 
         }
@@ -167,6 +169,10 @@ public static class Check
                 if (!Parser.FilmClauses.Contains(clause.Keyword))
                     diags.Add(At(clause.Node, "ripresa121", Severity.Error,
                         $"Unknown film clause '{clause.Keyword}'. Known: {string.Join(", ", Parser.FilmClauses)}."));
+            if (film.Clauses.FirstOrDefault(c => c.Keyword == "narrator") is { } narrator
+                && !Narrator.Names.Contains(film.Narrator))
+                diags.Add(At(narrator.Node, "ripresa152", Severity.Error,
+                    $"Unknown narrator '{film.Narrator}'. Known: {string.Join(", ", Narrator.Names)}."));
             // One storyboard may have silent and narrated formats; narration is wrong
             // only where no format would let it be heard.
             foreach (var scene in board.Scenes)

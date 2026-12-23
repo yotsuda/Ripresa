@@ -1,72 +1,63 @@
-using System.Diagnostics;
-
 namespace Ripresa.Core;
 
 // Audio: narration is declared per scene (`voice "..."`), music once at
-// the top (`music "file" license "..."`). The renderer synthesises each
-// narration line with the OS text-to-speech, places it at its scene's
-// start, ducks the music under the voice, and normalises loudness.
+// the top (`music "file" license "..."`). The renderer has each narration
+// line spoken (Voice.cs), starts it with the gesture it is written before, ducks the music under the voice, and normalises loudness.
 // Silent formats get no audio track at all. If no TTS engine exists the
 // narration is reported missing, never replaced with silence pretending
 // to be speech.
 
-public sealed record VoiceLine(string Scene, double StartSeconds, string Text);
+// EndOfScene: a line has to be said by then.
+public sealed record VoiceLine(string Scene, double StartSeconds, string Text, double EndOfScene = double.MaxValue);
 
 public sealed record AudioPlan(IReadOnlyList<VoiceLine> Lines, string? MusicFile)
 {
     public bool HasAudio => Lines.Count > 0 || MusicFile is not null;
 }
 
-public interface ITtsEngine
-{
-    bool TrySynthesize(string text, string wavPath, out string? error);
-}
-
-public sealed class OsTts : ITtsEngine
-{
-    public bool TrySynthesize(string text, string wavPath, out string? error)
-    {
-        // macOS: say; Linux: espeak-ng / espeak; Windows: PowerShell SAPI.
-        var attempts = new (string File, string Args)[]
-        {
-            ("say", $"-o \"{wavPath}\" --data-format=LEI16@22050 \"{Escape(text)}\""),
-            ("espeak-ng", $"-w \"{wavPath}\" \"{Escape(text)}\""),
-            ("espeak", $"-w \"{wavPath}\" \"{Escape(text)}\""),
-        };
-        foreach (var (file, args) in attempts)
-        {
-            try
-            {
-                var p = Process.Start(new ProcessStartInfo(file, args)
-                    { UseShellExecute = false, RedirectStandardError = true });
-                if (p is null) continue;
-                p.WaitForExit(60000);
-                if (p.ExitCode == 0 && File.Exists(wavPath)) { error = null; return true; }
-            }
-            catch { /* try the next engine */ }
-        }
-        error = "no TTS engine found (tried say, espeak-ng, espeak)";
-        return false;
-    }
-
-    private static string Escape(string s) => s.Replace("\"", "'");
-}
-
 public static class AudioPlanner
 {
     public static AudioPlan Plan(Storyboard board, string? format)
     {
+        const double lead = 0.3;             // a breath after the cut
         var lines = new List<VoiceLine>();
         var start = 0.0;
         foreach (var scene in board.Scenes.Where(s => format is null || s.InFormat(format)))
         {
-            foreach (var voice in scene.FindAll("voice"))
-                if (voice.FirstString is { } text)
-                    lines.Add(new VoiceLine(scene.Name, start, text));
-            start += scene.DurationSeconds ?? 0;
+            var seconds = scene.DurationSeconds ?? 0;
+            var beats = GestureTiming.Schedule(
+                scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList(), seconds);
+            var done = 0;                    // gestures written before this line
+            foreach (var clause in scene.Clauses)
+            {
+                if (clause.Keyword == "do" && Gesture.Of(clause) is not null) done++;
+                if (clause.Keyword != "voice" || clause.FirstString is not { } text) continue;
+                var at = done == 0 ? lead : done < beats.Count ? beats[done][0] : beats[^1][^1] + lead;
+                lines.Add(new VoiceLine(scene.Name, start + at, text, start + seconds));
+            }
+            start += seconds;
         }
         var music = board.Assets.FirstOrDefault(a => a.Keyword == "music")?.FirstString;
         return new AudioPlan(lines, music);
+    }
+
+    // The lines one after the other, by how long each takes to say; and what does
+    // not fit its scene, for that is heard over the next one.
+    public static (IReadOnlyList<VoiceLine> Lines, IReadOnlyList<string> Problems) Settle(
+        IReadOnlyList<VoiceLine> lines, IReadOnlyList<double> seconds)
+    {
+        const double pause = 0.15;
+        var (settled, problems, free) = (new List<VoiceLine>(), new List<string>(), 0.0);
+        foreach (var (line, length) in lines.Zip(seconds))
+        {
+            var at = Math.Max(line.StartSeconds, free);
+            free = at + length + pause;
+            settled.Add(line with { StartSeconds = at });
+            if (at + length > line.EndOfScene)
+                problems.Add(FormattableString.Invariant(
+                    $"scene '{line.Scene}' ends {at + length - line.EndOfScene:0.0}s before \"{line.Text}\" is said. Lengthen the scene, say less, or say it earlier."));
+        }
+        return (settled, problems);
     }
 
     // ffmpeg filter graph: voice clips delayed to their scene starts and

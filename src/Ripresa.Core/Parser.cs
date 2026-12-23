@@ -24,7 +24,7 @@ namespace Ripresa.Core;
 public static class Parser
 {
     public static readonly string[] TopKeywords = ["film", "scene", "asset", "music"];
-    public static readonly string[] FilmClauses = ["title", "audience", "promise", "format", "style", "seed", "freeze"];
+    public static readonly string[] FilmClauses = ["title", "audience", "promise", "format", "style", "seed", "freeze", "narrator"];
     public static readonly string[] SceneClauses =
         ["claim", "do", "show", "caption", "voice", "play", "expect", "camera", "hold", "only", "except"];
 

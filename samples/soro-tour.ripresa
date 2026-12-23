@@ -1,16 +1,20 @@
 # Soro in 44 seconds, filmed in the real editor.
 # Film with: ripresa record samples/soro-tour.ripresa --out <dir> --adapter soro --soro-cli <soro.exe> --extension yotsuda.soro
+# The narrator is given "So-ro": read as "Soro", it is heard as "sorrow".
 film soro-tour
   title "Soro"
   audience "developers who work with CSV files, and their AI"
   promise "Spreadsheets as text, next to your CSV"
   format wide 16:9 44s silent
+  format narrated 16:9 44s
+  narrator af_heart
   seed 42
 
 scene grid 4s
   claim "A CSV file is shown as a table"
   do open "demo-soro/orders.csv"
   do vscode.command "soro.openGrid"
+  voice "This is a CSV file, shown as a table."
   show table
   caption "See your CSV as a table"
   camera wide then push table
@@ -24,6 +28,7 @@ scene formula 8s
   do vscode.command "workbench.action.decreaseViewWidth"
   do go after "col price : USD"
   do press "enter"
+  voice "Add one line of text, and every row gets its amount."
   do type "col amount = qty * price"
   do press "escape"
   show preview
@@ -39,10 +44,13 @@ scene chart 14s
   do vscode.command "soro.showTable" "{file}" "monthly"
   do go after "month by month"
   do press "enter"
+  voice "Ask for a chart in one line."
   do type "chart trend from monthly"
   do press "enter"
+  voice "A new tab appears."
   do point at "trend" in preview
   do vscode.command "soro.showTable" "{file}" "trend"
+  voice "Say line, and the bars become lines."
   do type "kind line"
   do press "escape"
   show chart
@@ -57,6 +65,7 @@ scene look 7s
   do open "demo-soro/look.soro"
   do vscode.command "soro.showTable" "{file}" "trend"
   do go after "colors dusk"
+  voice "Not your colors? Press a key until they are."
   do press "ctrl+shift+down" 3 times
   show chart
   caption "Restyle it with one key"
@@ -66,6 +75,7 @@ scene look 7s
 
 scene unit 7s
   claim "Dollars and plain numbers cannot be added"
+  voice "Add dollars to a plain number, and So-ro tells you why you can't."
   do go after "qty * price"
   do type " + qty"
   do press "escape"
@@ -77,5 +87,6 @@ scene unit 7s
 
 scene closing 4s
   claim "Spreadsheets as text, next to your CSV"
+  voice "So-ro. Spreadsheets as text, next to your CSV."
   show title
   expect title visible

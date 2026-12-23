@@ -13,6 +13,7 @@ film <name>
   audience "..."
   promise "<the one sentence the viewer takes home>"
   format <name> <16:9|9:16|1:1> <seconds>s [silent] [max<N>MB]
+  narrator af_heart
   seed 42
   freeze "2026-12-22T09:00:00"
 
@@ -21,6 +22,7 @@ scene <name> <seconds>s
   claim "<what this scene asserts>"
   do <action> "<path or text>" ...
   show <grid|preview|diagnostics|title|terminal|browser|editor|chart|table>
+  voice "<one sentence said aloud, in formats that are not silent>"
   caption "<short; readable in the scene's seconds>"
   expect <check passes | diagnostic contains "..." | rows > N |
           title visible | recalculated < total>
@@ -35,6 +37,12 @@ scene <name> <seconds>s
 - No superlatives ("fastest", "世界最速") unless the condition is filmed.
 - Captions: about 12 chars/sec maximum; 9:16 fits ~14 chars/line, 2 lines.
 - Silent formats: every scene needs a caption; no voice narration.
+- `narrator aiden` and `narrator ryan` are more fluent than the default
+  `af_heart`, but take minutes to make; draft with the default.
+- `voice "..."` starts with the gesture it is written before (at the start of
+  the scene when none comes earlier), and has to be said before its scene ends:
+  about 17 letters a second in English, 9 characters in Japanese. Say what the
+  caption does not. A name read wrongly is written as it sounds, in `voice` only.
 - Loop formats close on the title scene.
 - No secrets, mail addresses, home paths, or absolute asset paths.
   Demo data is synthetic. Music declares its license.
