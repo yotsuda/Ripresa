@@ -1,0 +1,18 @@
+# One gesture, the whole score follows: select a line, press the step key.
+# Film with: ripresa record samples/lily-transpose.ripresa --out <dir> --extension yotsuda.lilysharp
+film lily-transpose
+  title "Lily#"
+  audience "people who write music as text"
+  promise "Move a phrase with one key."
+  format wide 16:9 6s silent
+  seed 42
+
+scene transpose 6s
+  claim "Select a line and step it up in the key"
+  do open "demo-lily/melody.lys"
+  do vscode.command "lilysharp.openPreviewToSide"
+  do select line "c'8 d e f"
+  do press "ctrl+shift+up" 3 times
+  show preview
+  caption "選んで押すだけで、一段ずつ上がる"
+  expect text "f'8 g a b c d e f" visible

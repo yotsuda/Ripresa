@@ -13,7 +13,8 @@ public enum StepKind { Do, Show, Expect, Camera, Caption, Play }
 
 public sealed record CaptureStep(
     int Index, string Scene, double SceneStartSeconds, double SceneSeconds,
-    StepKind Kind, string Action, string Text, IReadOnlyList<string> Strings);
+    StepKind Kind, string Action, string Text, IReadOnlyList<string> Strings,
+    Gesture? Gesture = null, IReadOnlyList<double>? Beats = null);
 
 public sealed record CapturePlan(string Film, IReadOnlyList<CaptureStep> Steps)
 {
@@ -33,6 +34,10 @@ public sealed record CapturePlan(string Film, IReadOnlyList<CaptureStep> Steps)
             sceneStartSeconds = s.SceneStartSeconds, sceneSeconds = s.SceneSeconds,
             kind = s.Kind.ToString().ToLowerInvariant(),
             action = s.Action, text = s.Text, strings = s.Strings,
+            gesture = s.Gesture is not { } g ? null : new
+            {
+                action = g.Action, target = g.Target, text = g.Text, times = g.Times, beats = s.Beats,
+            },
         }),
     }, new JsonSerializerOptions { WriteIndented = true });
 }
@@ -48,6 +53,8 @@ public static class CapturePlanner
         foreach (var scene in board.Scenes)
         {
             var seconds = scene.DurationSeconds ?? 0;
+            var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+            var beats = new Queue<IReadOnlyList<double>>(GestureTiming.Schedule(gestures, seconds));
             foreach (var clause in scene.Clauses)
             {
                 var kind = clause.Keyword switch
@@ -68,8 +75,11 @@ public static class CapturePlanner
                     ? clause.Tokens.Skip(1).FirstOrDefault(t => t.Kind == SyntaxKind.Identifier)
                         ?.TokenText ?? ""
                     : clause.Keyword;
+                if (action == "open") action = "vscode.open"; // the same action by its shorter name
+                var gesture = kind == StepKind.Do ? Gesture.Of(clause) : null;
                 steps.Add(new CaptureStep(steps.Count, scene.Name, clock, seconds,
-                    kind.Value, action, clause.RestText, strings));
+                    kind.Value, action, clause.RestText, strings,
+                    gesture, gesture is null ? null : beats.Dequeue()));
             }
             clock += seconds;
         }
@@ -85,6 +95,9 @@ public interface ICaptureAdapter
     // Execute one step. Returning not-Ok stops the shoot: a scene whose
     // expect failed must not be filmed as if the claim held.
     StepResult Execute(CaptureStep step);
+    // Someone else (the editor being filmed) changed the files: what was
+    // observed before no longer counts.
+    void Changed() { }
 }
 
 public sealed record CaptureEvent(
@@ -172,12 +185,14 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     public string Name => "filesystem";
     public static readonly IReadOnlySet<string> KnownActions = new HashSet<string>
     {
+        "open", "select", "go", "type", "press", "point",
         "copy", "replace", "edit", "vscode.open", "vscode.edit", "vscode.command",
         "web.goto", "web.click", "web.type", "terminal.run",
     };
 
     private string? _lastOpened;
     private string? _lastOutput;                 // of the last terminal.run
+    private (int Start, int Length)? _place;     // chosen by select or go, in _lastOpened
     private string Resolve(string path) => Sandbox.Resolve(sandboxDirectory, path);
 
     public static bool LooksLikePath(string s) =>
@@ -212,7 +227,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
                 var path = Resolve(step.Strings[0]);
                 if (!File.Exists(path) && !Directory.Exists(path))
                     return new(false, $"cannot open, does not exist: {step.Strings[0]}");
-                _lastOpened = path;
+                (_lastOpened, _place) = (path, null);
                 return new(true, $"open {step.Strings[0]} (window driving: extension adapter)");
             }
             case "terminal.run" when step.Strings.Count >= 1:
@@ -226,6 +241,10 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
                 var first = _lastOutput.Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
                 return new(run.ExitCode == 0, $"exit {run.ExitCode}: {first.Trim()}");
             }
+            case "select" or "go" or "type":
+                return Hand(step.Gesture);
+            case "press" or "point":
+                return new(false, $"{step.Action} needs the real editor: ripresa record --launch");
             case "edit":
                 // Cell edits belong to the product under film (e.g. Soro's grid);
                 // the filesystem adapter cannot perform them honestly.
@@ -235,6 +254,36 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
                     ? new(false, $"'{step.Action}' needs its own adapter; not filmed")
                     : new(false, $"unknown action '{step.Action}'");
         }
+    }
+
+    // Without an editor the same gestures change the file itself.
+    private StepResult Hand(Gesture? gesture)
+    {
+        if (gesture is null) return new(false, "not written in a form that can be done");
+        if (_lastOpened is null || !File.Exists(_lastOpened)) return new(false, "no file is open");
+        var text = File.ReadAllText(_lastOpened);
+        if (gesture.Action == "type")
+        {
+            if (_place is not { } place) return new(false, "no place is chosen: select or go first");
+            File.WriteAllText(_lastOpened, text.Remove(place.Start, place.Length).Insert(place.Start, gesture.Text));
+            _place = (place.Start + gesture.Text.Length, 0);
+            return new(true, $"typed \"{gesture.Text}\"");
+        }
+        var at = text.IndexOf(gesture.Text, StringComparison.Ordinal);
+        if (at < 0) return new(false, $"\"{gesture.Text}\" is not in the file");
+        if (text.IndexOf(gesture.Text, at + 1, StringComparison.Ordinal) >= 0)
+            return new(false, $"\"{gesture.Text}\" is in the file more than once");
+        var lineStart = text.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
+        while (text[lineStart] is ' ' or '\t') lineStart++;
+        var lineEnd = text.IndexOfAny(['\r', '\n'], at) is >= 0 and var end ? end : text.Length;
+        _place = gesture.Target switch
+        {
+            "after" => (at + gesture.Text.Length, 0),
+            "before" => (at, 0),
+            "line" => (lineStart, lineEnd - lineStart),
+            _ => (at, gesture.Text.Length),
+        };
+        return new(true, $"{gesture.Action} \"{gesture.Text}\"");
     }
 
     private StepResult Expect(CaptureStep step)
@@ -254,10 +303,13 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
         var visible = Regex.Match(text, "^text \"([^\"]*)\" visible$");
         if (visible.Success)
         {
-            if (_lastOutput is null) return new(false, "text expect, but no terminal.run has printed anything");
-            var line = _lastOutput.Split('\n').FirstOrDefault(l => l.Contains(visible.Groups[1].Value));
+            // Or in the open file, as the gestures left it.
+            var (place, shown) = _lastOutput is not null ? ("terminal", _lastOutput)
+                : _lastOpened is not null && File.Exists(_lastOpened) ? ("file", File.ReadAllText(_lastOpened)) : ("", null);
+            if (shown is null) return new(false, "text expect, but no file is open and no terminal.run has printed anything");
+            var line = shown.Split('\n').FirstOrDefault(l => l.Contains(visible.Groups[1].Value));
             return new(line is not null, line is not null
-                ? $"terminal shows: {line.Trim()}" : $"the terminal does not show \"{visible.Groups[1].Value}\"");
+                ? $"{place} shows: {line.Trim()}" : $"the {place} does not show \"{visible.Groups[1].Value}\"");
         }
         if (text == "title visible")
             return new(true, "title card is rendered by Ripresa itself");
@@ -295,6 +347,7 @@ public sealed class SoroAdapter(string sandboxDirectory, ISoroProbe probe,
     private readonly FileSystemAdapter _files = new(sandboxDirectory, seed, frozenAt);
     private string? _book;
     private (int ExitCode, string Report)? _lastCheck;
+    public void Changed() => _lastCheck = null;
 
     public StepResult Execute(CaptureStep step)
     {
@@ -394,6 +447,7 @@ public sealed class LilyAdapter(string sandboxDirectory, ILilyProbe probe,
     private readonly FileSystemAdapter _files = new(sandboxDirectory, seed, frozenAt);
     private string? _score;
     private (int ExitCode, string Report)? _lastCheck;
+    public void Changed() => _lastCheck = null;
 
     public StepResult Execute(CaptureStep step)
     {
@@ -490,6 +544,7 @@ public sealed class KakiwariAdapter(string sandboxDirectory, IKakiwariProbe prob
     private readonly FileSystemAdapter _files = new(sandboxDirectory, seed, frozenAt);
     private string? _deck;
     private (int ExitCode, string Report)? _lastCheck;
+    public void Changed() => _lastCheck = null;
 
     public StepResult Execute(CaptureStep step)
     {

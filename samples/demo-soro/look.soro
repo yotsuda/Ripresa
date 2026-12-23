@@ -1,0 +1,14 @@
+table orders from orders.csv
+  col qty : int
+  col price : USD
+  col amount = qty * price
+  col month = date.yearMonth
+
+pivot monthly from orders
+  rows month
+  across region
+  cell sum(amount)
+
+chart trend from monthly
+  kind line
+  colors dusk

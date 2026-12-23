@@ -1,7 +1,8 @@
 {
   "activationEvents": [
     "onLanguage:ripresa",
-    "onCommand:ripresa.shoot"
+    "onCommand:ripresa.shoot",
+    "onStartupFinished"
   ],
   "categories": [
     "Programming Languages"

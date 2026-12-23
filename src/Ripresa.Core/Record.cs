@@ -69,6 +69,12 @@ public sealed class OsScreenshotter : IScreenshotter
     }
 }
 
+// What the viewer is shown: a place in the window, from one second of the scene to another.
+public sealed record Mark(double From, double To, Place Place)
+{
+    public static string FileOf(string frames, string scene) => Path.Combine(frames, scene + ".marks.json");
+}
+
 public static class Recorder
 {
     // Marker protocol directory layout:
@@ -76,17 +82,22 @@ public static class Recorder
     //   sandbox/                the workspace the editor opens
     //   markers/step-<n>.request  extension: do or observe step n
     //   markers/step-<n>.result   recorder: { ok, message } from the adapter
-    //   markers/<scene>.ready   extension: scene is on screen
+    //   markers/<scene>.roll    extension: film from here (a scene with gestures)
+    //   markers/<scene>.rolling recorder: the camera runs
+    //   markers/<scene>.ready   extension: scene is on screen; for one filmed, the
+    //                           time it began (Unix milliseconds)
     //   markers/<scene>.ack     recorder: screenshot taken, continue
     //   markers/done            extension: replay finished
     //   markers/failed          extension: replay stopped, message inside
-    //   frames/<scene>.png      the screenshots
+    //   frames/<scene>.png|.mp4  the screenshots and clips
+    //   frames/<scene>.marks.json  where what is pointed at was, and when
     //   events.jsonl            written by the extension
     //   environment.json        written here
     public static (bool Ok, string Message) Run(
         Storyboard board, string storyboardDir, string outDir,
         IScreenshotter screenshotter, RecordEnvironment environment,
-        TimeSpan? timeout = null, ICaptureAdapter? adapter = null, string? workspace = null)
+        TimeSpan? timeout = null, ICaptureAdapter? adapter = null, string? workspace = null,
+        IClipCamera? camera = null, Action? planWritten = null)
     {
         var plan = CapturePlanner.Compile(board);
         var markers = Path.Combine(outDir, "markers");
@@ -102,11 +113,23 @@ public static class Recorder
             JsonSerializer.Serialize(environment,
                 new JsonSerializerOptions { WriteIndented = true }));
         WriteEnvironment();
+        planWritten?.Invoke();
 
+        string? filming = null;
         var sceneNames = board.Scenes.Select(s => s.Name).ToList();
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromMinutes(5));
         var photographed = new HashSet<string>();
         var answered = new HashSet<int>();
+        var marks = new List<Mark>();                // of the scene being filmed
+        StepResult Point(CaptureStep step)
+        {
+            if (camera is null) return new(false, "only ripresa record --launch can point");
+            var (place, problem) = camera.Find(step.Gesture!.Text, step.Gesture.Target);
+            if (place is null) return new(false, problem!);
+            marks.Add(new(step.Beats![0], step.Beats[1], place));
+            File.WriteAllText(Mark.FileOf(frames, step.Scene), JsonSerializer.Serialize(marks));
+            return new(true, $"pointed at \"{step.Gesture.Text}\"");
+        }
         while (DateTime.UtcNow < deadline)
         {
             var failed = Path.Combine(markers, "failed");
@@ -119,7 +142,8 @@ public static class Recorder
                 if (answered.Contains(step.Index)) continue;
                 if (!File.Exists(Path.Combine(markers, $"step-{step.Index}.request"))) continue;
                 StepResult result;
-                try { result = adapter?.Execute(step) ?? new(false, "the recorder has no adapter"); }
+                if (step.Kind == StepKind.Expect) adapter?.Changed();
+                try { result = step.Gesture?.Action == "point" ? Point(step) : adapter?.Execute(step) ?? new(false, "the recorder has no adapter"); }
                 catch (Exception ex) { result = new(false, ex.Message); }
                 answered.Add(step.Index);
                 // Written aside and renamed: the editor never reads half of it.
@@ -131,10 +155,32 @@ public static class Recorder
             foreach (var scene in sceneNames)
             {
                 if (photographed.Contains(scene)) continue;
+                var clip = Path.Combine(frames, scene + ".mp4");
+                if (filming != scene && File.Exists(Path.Combine(markers, scene + ".roll")))
+                {
+                    if (camera is null)
+                        return (false, $"Scene '{scene}' has gestures to film; only ripresa record --launch can.");
+                    if (camera.Start(clip) is { } dark) return (false, dark);
+                    filming = scene;
+                    marks.Clear();
+                    File.Delete(Mark.FileOf(frames, scene));
+                    File.WriteAllText(Path.Combine(markers, scene + ".rolling"), "ok");
+                }
                 if (!File.Exists(Path.Combine(markers, scene + ".ready"))) continue;
                 var png = Path.Combine(frames, scene + ".png");
                 var error = screenshotter.Capture(png);
                 if (error is not null) return (false, error);
+                if (filming == scene)
+                {
+                    if (!long.TryParse(File.ReadAllText(Path.Combine(markers, scene + ".ready")), out var began)) continue;
+                    var seconds = board.Scenes.First(s => s.Name == scene).DurationSeconds ?? 0;
+                    if (camera!.Stop(DateTimeOffset.FromUnixTimeMilliseconds(began), seconds) is { } lost) return (false, lost);
+                }
+                else
+                {
+                    File.Delete(clip); // of an earlier take: a clip wins over a picture
+                    File.Delete(Mark.FileOf(frames, scene));
+                }
                 photographed.Add(scene);
                 // The size the pictures have, not one that was meant.
                 if (photographed.Count == 1 && PngSize(png) is { } size)

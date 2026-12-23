@@ -244,7 +244,7 @@ switch (args[0])
         var inputs = new StringBuilder();
         var labels = new StringBuilder();
         var sceneFilters = new StringBuilder();
-        var encoder = new SceneEncoder(W, H, framesDir, CaptionFont());
+        var encoder = new SceneEncoder(W, H, framesDir, CaptionFont(), LatinFont());
         for (var i = 0; i < timeline.Scenes.Count; i++)
         {
             var scene = timeline.Scenes[i];
@@ -311,8 +311,8 @@ switch (args[0])
         }
         File.Delete(VideoManifest.PathFor(mp4)); // until the new video is complete, there is none
         var ffmpegFound = true;
-        var encoded = RunFfmpeg($"-y {inputs}{audioArgs}-filter_complex \"{filter};[vcat]fps=30,format=yuv420p[v]\" -map \"[v]\"{audioMap} -c:v libx264 -movflags +faststart \"{mp4}\"", out ffmpegFound)
-                   && RunFfmpeg($"-y {inputs}-filter_complex \"{videoFilter};[vcat]fps=12,scale='min(960,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse[v]\" -map \"[v]\" -loop 0 \"{gif}\"", out ffmpegFound);
+        var encoded = RunFfmpeg($"-y {inputs}{audioArgs}-filter_complex \"{filter};[vcat]fps=30[v]\" -map \"[v]\"{audioMap} -c:v libx264 -crf 18 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv -movflags +faststart \"{mp4}\"", out ffmpegFound)
+                   && RunFfmpeg($"-y {inputs}-filter_complex \"{videoFilter};[vcat]fps=8,scale='min(800,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle[v]\" -map \"[v]\" -loop 0 \"{gif}\"", out ffmpegFound);
         encodeFailed |= !encoded && ffmpegFound;
         if (encoded)
         {
@@ -375,6 +375,10 @@ static string? CaptionFont()
     return null;
 }
 
+// For captions all in Latin letters, which look poor in a Japanese face.
+static string? LatinFont() => new[] { "C:/Windows/Fonts/seguisb.ttf", "/System/Library/Fonts/HelveticaNeue.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }.FirstOrDefault(File.Exists);
+
 static bool RunFfmpeg(string arguments, out bool found)
 {
     found = true;
@@ -396,13 +400,17 @@ static bool RunFfmpeg(string arguments, out bool found)
 
 static int Record(string[] args)
 {
-    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>]"); return 2; }
+    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>] [--launch] [--extension <id, .vsix or folder>]..."); return 2; }
     var file = args[0];
     string? outDir = null, codePath = "code";
     string adapterName = "filesystem", soroCli = "soro", lyscCli = "lysc", kakiwariCli = "kakiwari";
+    var launched = false;
+    var extensions = new List<string>();
     for (var i = 1; i < args.Length; i++)
     {
         if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+        else if (args[i] == "--launch") launched = true;
+        else if (args[i] == "--extension" && i + 1 < args.Length) { extensions.Add(args[++i]); launched = true; }
         else if (args[i] == "--code" && i + 1 < args.Length) codePath = args[++i];
         else if (args[i] == "--adapter" && i + 1 < args.Length) adapterName = args[++i];
         else if (args[i] == "--soro-cli" && i + 1 < args.Length) soroCli = args[++i];
@@ -427,25 +435,61 @@ static int Record(string[] args)
     var profileDir = Path.Combine(outDir, "profile");
     Directory.CreateDirectory(Path.Combine(profileDir, "user-data", "User"));
     File.WriteAllText(Path.Combine(profileDir, "user-data", "User", "settings.json"),
-        "{\n  \"workbench.colorTheme\": \"Default Dark Modern\",\n" +
-        "  \"editor.fontSize\": 16,\n  \"window.zoomLevel\": 0,\n" +
-        "  \"workbench.startupEditor\": \"none\",\n" +
-        "  \"update.mode\": \"none\",\n  \"telemetry.telemetryLevel\": \"off\"\n}\n");
-    var launch = Recorder.LaunchCommand(codePath, profileDir, sandbox);
-    Console.WriteLine("isolated editor profile -> " + profileDir);
-    Console.WriteLine("first time only, install the extensions there (Ripresa, and the product's own):");
-    Console.WriteLine($"  \"{codePath}\" --extensions-dir \"{Path.Combine(profileDir, "extensions")}\" --install-extension <ripresa.vsix>");
-    Console.WriteLine("launch: " + launch);
-    Console.WriteLine("then in that window run the command: Ripresa: Record (replay plan, mark scenes), and pick " + Path.Combine(outDir, "plan.json"));
-    Console.WriteLine("waiting for scene markers in " + Path.Combine(outDir, "markers") + " ...");
+        """
+        {
+          "workbench.colorTheme": "Default Dark Modern",
+          "workbench.colorCustomizations": { "editor.inactiveSelectionBackground": "#264f78" },
+          "editor.fontSize": 18, "editor.cursorBlinking": "solid", "editor.minimap.enabled": false, "window.zoomLevel": 0, "window.commandCenter": false,
+          "workbench.startupEditor": "none", "workbench.tips.enabled": false, "workbench.activityBar.location": "hidden",
+          "chat.disableAIFeatures": true, "extensions.ignoreRecommendations": true,
+          "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
+          "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"
+        }
+        """);
+    if (!launched)
+    {
+        Console.WriteLine("isolated editor profile -> " + profileDir);
+        Console.WriteLine("first time only, install the extensions there (Ripresa, and the product's own):");
+        Console.WriteLine($"  \"{codePath}\" --extensions-dir \"{Path.Combine(profileDir, "extensions")}\" --install-extension <ripresa.vsix>");
+        Console.WriteLine("launch: " + Recorder.LaunchCommand(codePath, profileDir, sandbox));
+        Console.WriteLine("then in that window run the command: Ripresa: Record (replay plan, mark scenes), and pick " + Path.Combine(outDir, "plan.json"));
+        Console.WriteLine("waiting for scene markers in " + Path.Combine(outDir, "markers") + " ...");
+    }
     var env = new RecordEnvironment(
         OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "linux",
         "Default Dark Modern", null, null, null);
-    var (ok, message) = Recorder.Run(board, storyboardDir, outDir, new OsScreenshotter(), env,
-        TimeSpan.FromMinutes(30), adapter, sandbox);
+    var (ok, message) = launched ? Launched()
+        : Recorder.Run(board, storyboardDir, outDir, new OsScreenshotter(), env,
+            TimeSpan.FromMinutes(30), adapter, sandbox);
+
+    // The window opens once the plan it replays is written, and closes with the recording.
+    (bool, string) Launched()
+    {
+        var film = new FilmedEditor(() => EditorWindow.Open(codePath, profileDir, sandbox, Path.Combine(outDir!, "plan.json"), extensions));
+        try
+        {
+            return Recorder.Run(board, storyboardDir, outDir!, film, env,
+                TimeSpan.FromMinutes(10), adapter, sandbox, film, film.Open);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PlatformNotSupportedException or IOException)
+        { return (false, ex.Message); }
+        finally { film.Dispose(); }
+    }
     Console.WriteLine(message);
     if (ok) Console.WriteLine($"next: ripresa render {file} --out <dir> --events {Path.Combine(outDir, "events.jsonl")} --frames {Path.Combine(outDir, "frames")}");
     return ok ? 0 : 1;
+}
+
+// The editor window, opened when the recorder says so.
+sealed class FilmedEditor(Func<EditorWindow> open) : IScreenshotter, IClipCamera, IDisposable
+{
+    private EditorWindow? _window;
+    public void Open() => _window = open();
+    public string? Capture(string pngPath) => _window!.Capture(pngPath);
+    public string? Start(string clipPath) => _window!.Start(clipPath);
+    public string? Stop(DateTimeOffset from, double seconds) => _window!.Stop(from, seconds);
+    public (Place? Place, string? Problem) Find(string text, string? surface) => _window!.Find(text, surface);
+    public void Dispose() => _window?.Dispose();
 }
 
 static class Preview

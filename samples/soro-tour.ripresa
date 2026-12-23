@@ -1,0 +1,81 @@
+# Soro in 44 seconds, filmed in the real editor.
+# Film with: ripresa record samples/soro-tour.ripresa --out <dir> --adapter soro --soro-cli <soro.exe> --extension yotsuda.soro
+film soro-tour
+  title "Soro"
+  audience "developers who work with CSV files, and their AI"
+  promise "Spreadsheets as text, next to your CSV"
+  format wide 16:9 44s silent
+  seed 42
+
+scene grid 4s
+  claim "A CSV file is shown as a table"
+  do open "demo-soro/orders.csv"
+  do vscode.command "soro.openGrid"
+  show table
+  caption "See your CSV as a table"
+  camera wide then push table
+  expect rows > 4000
+
+scene formula 8s
+  claim "A formula is written once for the whole column"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "demo-soro/orders.soro"
+  do vscode.command "soro.showTable" "{file}" "orders"
+  do vscode.command "workbench.action.decreaseViewWidth"
+  do go after "col price : USD"
+  do press "enter"
+  do type "col amount = qty * price"
+  do press "escape"
+  show preview
+  caption "Write a formula once, for every row"
+  camera push editor then push table
+  expect text "  col amount = qty * price" visible
+  expect check passes
+
+scene chart 14s
+  claim "Two lines of text draw a chart"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "demo-soro/trend.soro"
+  do vscode.command "soro.showTable" "{file}" "monthly"
+  do go after "month by month"
+  do press "enter"
+  do type "chart trend from monthly"
+  do press "enter"
+  do point at "trend" in preview
+  do vscode.command "soro.showTable" "{file}" "trend"
+  do type "kind line"
+  do press "escape"
+  show chart
+  caption "Two lines, and it's a chart"
+  camera push editor then wide then hold
+  expect text "  kind line" visible
+  expect check passes
+
+scene look 7s
+  claim "One key changes the colors of a chart"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "demo-soro/look.soro"
+  do vscode.command "soro.showTable" "{file}" "trend"
+  do go after "colors dusk"
+  do press "ctrl+shift+down" 3 times
+  show chart
+  caption "Restyle it with one key"
+  camera push chart
+  expect text "colors night" visible
+  expect check passes
+
+scene unit 7s
+  claim "Dollars and plain numbers cannot be added"
+  do go after "qty * price"
+  do type " + qty"
+  do press "escape"
+  do point at "cannot add a number in USD" in preview
+  show diagnostics
+  caption "Dollars + units? Soro stops you"
+  camera wide then push diagnostics
+  expect diagnostic contains "USD"
+
+scene closing 4s
+  claim "Spreadsheets as text, next to your CSV"
+  show title
+  expect title visible

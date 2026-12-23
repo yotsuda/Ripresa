@@ -1,0 +1,3 @@
+table orders from orders.csv
+  col qty : int
+  col price : USD

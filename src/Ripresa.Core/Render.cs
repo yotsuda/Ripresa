@@ -16,7 +16,15 @@ public sealed record TimelineScene(
     string Name, double StartSeconds, double Seconds,
     string? Claim, string? Caption, string? Show, string? Camera,
     IReadOnlyList<string> Evidence, string? FrameFile = null,
-    string? Typing = null, string? ClipFile = null);
+    string? Typing = null, string? ClipFile = null, IReadOnlyList<ShownKey>? Keys = null,
+    IReadOnlyList<Mark>? Marks = null)
+{
+    // The title is drawn by Ripresa; no window shows it.
+    public bool IsTitle => Show?.Split(' ')[0] == "title";
+}
+
+// A key the viewer is told of while it is pressed.
+public sealed record ShownKey(string Label, double From, double To);
 
 public sealed record Timeline(
     string Film, string? Title, string? Promise, double TotalSeconds,
@@ -56,7 +64,9 @@ public static class Renderer
                 .ToList();
             string? frameFile = null;
             string? clipFile = null;
-            if (framesDirectory is not null)
+            // `show title` alone is Ripresa's own card; what the window showed then is the scene before.
+            var card = scene.Find("show")?.RestText.Trim() == "title" && !scene.FindAll("do").Any();
+            if (framesDirectory is not null && !card)
             {
                 // A recorded clip wins over a still: it carries the real
                 // cursor and timing.
@@ -71,16 +81,33 @@ public static class Renderer
                 scene.Find("camera")?.RestText,
                 evidence, frameFile,
                 // Motion is derived, not declared separately: a scene that
-                // types or edits gets a typing reveal; every scene gets a
-                // cursor that travels to the shown surface and clicks.
+                // types or edits gets a typing reveal; a storyboard card gets
+                // a cursor that travels to the shown surface and clicks.
                 scene.FindAll("do")
                     .Where(c => c.RestText.StartsWith("type") || c.RestText.StartsWith("edit"))
                     .Select(c => c.FirstString).FirstOrDefault(s => s is not null),
-                clipFile));
+                clipFile, clipFile is null ? null : KeysOf(scene),
+                clipFile is null ? null : MarksOf(framesDirectory!, scene.Name)));
             clock += seconds;
         }
         return new Timeline(board.Film?.Name ?? "(unnamed)", board.Film?.Title,
             board.Film?.Promise, clock, scenes);
+    }
+
+    private static IReadOnlyList<Mark>? MarksOf(string frames, string scene) =>
+        Mark.FileOf(frames, scene) is var file && File.Exists(file)
+            ? JsonSerializer.Deserialize<List<Mark>>(File.ReadAllText(file)) : null;
+
+    // By the timing the editor pressed them at. A short gap between two shows
+    // that the same key was pressed again.
+    private static List<ShownKey> KeysOf(Scene scene)
+    {
+        var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+        var seconds = scene.DurationSeconds ?? 0;
+        var beat = GestureTiming.Beat(gestures, seconds);
+        return gestures.Zip(GestureTiming.Schedule(gestures, seconds))
+            .Where(g => g.First.Action == "press")
+            .SelectMany(g => g.Second.Select(at => new ShownKey(g.First.KeyLabel, at, Math.Round(at + beat * 0.8, 3)))).ToList();
     }
 
     private static readonly string[] ClipExtensions = [".mp4", ".mov", ".webm"];
@@ -121,6 +148,17 @@ public static class Renderer
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" " +
                   $"viewBox=\"0 0 {width} {height}\" font-family=\"sans-serif\">");
         Box(0, 0, 1280, 720, "#101418");
+        if (scene.IsTitle)
+        {
+            Text(timeline.Title ?? timeline.Film, 110, 1040, "#f2f5f8", 640, 280, bold: true);
+            Text(scene.Claim ?? "", 44, 1040, "#9fb0c3", 640, 400);
+            if (scene.Caption is { } words)
+            {
+                Box(0, 600, 1280, 120, "#0b0e11");
+                Text(words, 40, 1200, "#f2f5f8", 640, 660, bold: true);
+            }
+            return sb.Append("</svg>").ToString();
+        }
         // Window chrome.
         Box(90, 60, 1100, 500, "#1a2027", 14, " stroke=\"#2c3644\"");
         Box(90, 60, 1100, 44, "#232b35", 14);
@@ -129,11 +167,7 @@ public static class Renderer
         Text($"{timeline.Title ?? timeline.Film} — {scene.Name}", 20, 800, "#9fb0c3", 640, 82);
 
         var show = scene.Show ?? "";
-        if (show.Contains("title"))
-        {
-            Text(scene.Claim ?? "", 72, 1040, "#f2f5f8", 640, 300, bold: true);
-        }
-        else if (show.Contains("diagnostic"))
+        if (show.Contains("diagnostic"))
         {
             Box(150, 150, 980, 90, "#3a2326", 10, " stroke=\"#e5534b\"");
             Text($"⚠ {scene.Evidence.FirstOrDefault() ?? "diagnostic"}", 28, 920, "#ffb4ae", 180, 195, centered: false);

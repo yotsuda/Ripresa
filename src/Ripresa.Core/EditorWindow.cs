@@ -1,0 +1,231 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace Ripresa.Core;
+
+// Films a scene as it happens.
+public interface IClipCamera
+{
+    // Returns null when the camera runs, or why it does not.
+    string? Start(string clipPath);
+    // Keeps the given seconds from `from` on; returns why there is no clip, or null.
+    string? Stop(DateTimeOffset from, double seconds);
+    // Where something is written in the window, or why it is not found.
+    (Place? Place, string? Problem) Find(string text, string? surface) => (null, "this camera cannot find anything");
+}
+
+// A VS Code window of its own to film in (Windows): a fresh profile with only
+// the extensions named, at a size whose text can still be read in the video.
+// Only this window is filmed, whatever else is on the screen.
+public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
+{
+    private readonly Process _editor;
+    private readonly nint _handle;
+    private Process? _camera;
+    private string _clip = "", _raw = "";
+    private long _zeroMs;                        // the wall clock at the raw clip's time 0
+
+    private readonly WindowText _text;
+
+    private EditorWindow(Process editor, nint handle, WindowText text) => (_editor, _handle, _text) = (editor, handle, text);
+
+    public (Place? Place, string? Problem) Find(string text, string? surface) => _text.Find(text, surface, TimeSpan.FromSeconds(1));
+
+    public static EditorWindow Open(string codeCommand, string profileDir, string workspace,
+        string planPath, IEnumerable<string> extensions)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("--launch films with Windows' own window capture; there is none here yet.");
+        // VS Code lists the folder once: what is put there later it does not see.
+        var extensionsDir = Path.Combine(profileDir, "extensions");
+        if (Directory.Exists(extensionsDir)) Directory.Delete(extensionsDir, recursive: true);
+        foreach (var source in extensions.Prepend("yotsuda.ripresa").Select(FindExtension).GroupBy(e => e.Id).Select(g => g.Last()))
+            Install(source.Folder, Path.Combine(extensionsDir, source.Id));
+
+        var port = WindowText.FreePort();
+        var start = new ProcessStartInfo(CodeExecutable(codeCommand))
+            { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "--user-data-dir", Path.Combine(profileDir, "user-data"), "--extensions-dir", extensionsDir,
+            $"--remote-debugging-port={port}",
+            // A window behind another one is drawn all the same.
+            "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+            "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--new-window", workspace })
+            start.ArgumentList.Add(argument);
+        start.Environment["RIPRESA_PLAN"] = planPath;
+        // Extensions keep things outside the profile too, in the home folder and AppData (Lily# puts its
+        // MCP server there). The film has its own, so the shooter's are neither changed nor shown.
+        foreach (var (name, folder) in new[] { ("USERPROFILE", "home"), ("HOME", "home"),
+            ("APPDATA", @"home\AppData\Roaming"), ("LOCALAPPDATA", @"home\AppData\Local") })
+            start.Environment[name] = Directory.CreateDirectory(Path.Combine(profileDir, folder)).FullName;
+        // From a terminal inside VS Code, Code.exe would be told to run as Node.
+        foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("VSCODE_") || k == "ELECTRON_RUN_AS_NODE").ToList())
+            start.Environment.Remove(name);
+
+        var editor = Process.Start(start) ?? throw new InvalidOperationException("VS Code did not start");
+        editor.BeginOutputReadLine();            // its own log is not the recording's
+        editor.BeginErrorReadLine();
+        for (var i = 0; i < 120; i++)
+        {
+            Thread.Sleep(500);
+            editor.Refresh();
+            if (editor.HasExited) throw new InvalidOperationException($"VS Code ended at once ({editor.ExitCode})");
+            if (editor.MainWindowHandle == 0) continue;
+            ShowWindow(editor.MainWindowHandle, 1);
+            SetWindowPos(editor.MainWindowHandle, 0, 100, 80, 1280, 720, 0x14); // no other order, no activation
+            return new EditorWindow(editor, editor.MainWindowHandle, new WindowText(port));
+        }
+        editor.Kill(entireProcessTree: true);
+        throw new InvalidOperationException("VS Code opened no window");
+    }
+
+    private static void Install(string source, string target)
+    {
+        if (Directory.Exists(source)) { Sandbox.CopyTree(source, target); return; }
+        using var package = ZipFile.OpenRead(source);
+        foreach (var entry in package.Entries.Where(e => e.FullName.StartsWith("extension/") && e.Name.Length > 0))
+        {
+            var file = Sandbox.Resolve(target, entry.FullName["extension/".Length..]);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            entry.ExtractToFile(file, overwrite: true);
+        }
+    }
+
+    // A .vsix, an extension's folder, or the id of one installed here (the newest).
+    private static (string Id, string Folder) FindExtension(string name)
+    {
+        if (name.EndsWith(".vsix", StringComparison.OrdinalIgnoreCase) && File.Exists(name))
+        {
+            using var package = ZipFile.OpenRead(name);
+            using var manifest = JsonDocument.Parse(package.GetEntry("extension/package.json")!.Open());
+            return (IdOf(manifest), Path.GetFullPath(name));
+        }
+        if (File.Exists(Path.Combine(name, "package.json")))
+        {
+            using var package = JsonDocument.Parse(File.ReadAllText(Path.Combine(name, "package.json")));
+            return (IdOf(package), Path.GetFullPath(name));
+        }
+        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".vscode", "extensions");
+        var newest = (Directory.Exists(installed) ? Directory.GetDirectories(installed, name + "-*") : [])
+            .Select(folder => (Folder: folder, Version: Path.GetFileName(folder)[(name.Length + 1)..].Split('-')[0]))
+            .Where(e => Version.TryParse(e.Version, out _))
+            .OrderByDescending(e => Version.Parse(e.Version)).FirstOrDefault();
+        return newest.Folder is { } found ? (name.ToLowerInvariant(), found)
+            : throw new ArgumentException($"extension '{name}' is neither a .vsix, nor a folder, nor installed in VS Code");
+    }
+
+    private static string IdOf(JsonDocument package) =>
+        $"{package.RootElement.GetProperty("publisher").GetString()}.{package.RootElement.GetProperty("name").GetString()}".ToLowerInvariant();
+
+    // `code` is a script in bin\; the program is beside bin.
+    private static string CodeExecutable(string command)
+    {
+        if (File.Exists(command) && command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return command;
+        var folders = File.Exists(command) ? [Path.GetDirectoryName(Path.GetFullPath(command))!]
+            : (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                .Where(dir => dir.Length > 0 && File.Exists(Path.Combine(dir, command + ".cmd")));
+        return folders.Select(dir => Path.GetFullPath(Path.Combine(dir, "..", "Code.exe"))).FirstOrDefault(File.Exists)
+            ?? throw new ArgumentException($"VS Code was not found from '{command}'; give its Code.exe with --code");
+    }
+
+    private string Source => $"gfxcapture=hwnd={_handle}:max_framerate=30:capture_cursor=0:width=-2:height=-2,hwdownload,format=bgra";
+
+    public string? Capture(string pngPath) =>
+        Ffmpeg(["-filter_complex", Source, "-frames:v", "1", pngPath]) ?? (File.Exists(pngPath) ? null : "ffmpeg took no picture");
+
+    public string? Start(string clipPath)
+    {
+        (_clip, _raw) = (clipPath, clipPath + ".raw.nut");
+        // A frame comes only when the window changes. Each one carries the time it
+        // came at and is written at once, so the last change is not lost.
+        _zeroMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var filter = $"{Source},{SceneEncoder.Bt709},setpts=(RTCTIME-{_zeroMs}000)/(TB*1000000)";
+        var start = new ProcessStartInfo("ffmpeg")
+            { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-stats_period", "0.1",
+            "-filter_complex", filter, "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "8", "-flush_packets", "1", _raw })
+            start.ArgumentList.Add(argument);
+        var errors = "";
+        try { _camera = Process.Start(start); }
+        catch (Win32Exception) { return "ffmpeg was not found; it films the scenes"; }
+        if (_camera is null) return "ffmpeg did not start";
+        var filmed = 0;
+        _camera.ErrorDataReceived += (_, e) => errors += e.Data;
+        _camera.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data?.StartsWith("frame=") == true && int.TryParse(e.Data[6..], out var frames)) filmed = frames;
+        };
+        _camera.BeginErrorReadLine();
+        _camera.BeginOutputReadLine();
+        // The scene begins when the window has stood still: what was opened is
+        // drawn by then, and what started with the editor is done.
+        var (seen, since, began) = (0, DateTime.UtcNow, DateTime.UtcNow);
+        while (DateTime.UtcNow - began < TimeSpan.FromSeconds(40) && !_camera.HasExited)
+        {
+            Thread.Sleep(100);
+            if (filmed != seen) (seen, since) = (filmed, DateTime.UtcNow);
+            else if (seen > 0 && DateTime.UtcNow - since > TimeSpan.FromSeconds(3)) return null;
+        }
+        var never = seen > 0 && !_camera.HasExited ? "the window never stands still: something in it moves all the time"
+            : "no picture came from the window";
+        StopCamera();
+        return $"the camera did not start: {(errors.Length > 0 ? errors : never)}";
+    }
+    public string? Stop(DateTimeOffset from, double seconds)
+    {
+        if (_camera is null) return "the camera is not running";
+        StopCamera();
+        string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+        var skip = Math.Max(0, (from.ToUnixTimeMilliseconds() - _zeroMs) / 1000.0);
+        // Between two changes the picture stands still, and so it does after the last one.
+        // -copyts: the frames keep their times; ffmpeg would move the first one to 0.
+        var problem = Ffmpeg(["-copyts", "-i", _raw, "-vf", $"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration={N(skip + seconds)}," +
+            $"trim=start={N(skip)}:duration={N(seconds)},setpts=PTS-STARTPTS",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", _clip]);
+        if (problem is null) File.Delete(_raw);
+        return problem;
+    }
+
+    private void StopCamera()
+    {
+        if (_camera is null) return;
+        try
+        {
+            _camera.StandardInput.Write("q"); // ffmpeg's own way to end
+            _camera.StandardInput.Flush();
+        }
+        catch (IOException) { } // it has ended already
+        // While the window stands still ffmpeg waits for a frame and does not hear it.
+        // Every frame is in the file already, so it can as well be ended.
+        if (!_camera.WaitForExit(1500)) { _camera.Kill(); _camera.WaitForExit(); }
+        _camera.Dispose();
+        _camera = null;
+    }
+
+    private static string? Ffmpeg(string[] arguments)
+    {
+        try
+        {
+            var run = Processes.Run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", .. arguments], TimeSpan.FromMinutes(3));
+            return run.TimedOut ? "ffmpeg timed out" : run.ExitCode != 0 ? "ffmpeg: " + run.Error.Trim() : null;
+        }
+        catch (Win32Exception) { return "ffmpeg was not found; it films the scenes"; }
+    }
+
+    public void Dispose()
+    {
+        StopCamera();
+        if (!_editor.HasExited)
+        {
+            _editor.CloseMainWindow();
+            if (!_editor.WaitForExit(5000)) _editor.Kill(entireProcessTree: true);
+        }
+        _editor.Dispose();
+    }
+
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+}

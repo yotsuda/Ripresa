@@ -26,7 +26,8 @@ public static class Sandbox
         foreach (var file in Directory.GetFiles(source))
             File.Copy(file, Path.Combine(sandbox, Path.GetFileName(file)), overwrite: true);
         CopyDirectories(source, sandbox,
-            dir => SamePath(dir, sandbox) || (outputDirectory is not null && SamePath(dir, outputDirectory)));
+            // What was made from the storyboards is no part of the demo.
+            dir => Path.GetFileName(dir) == Outputs.FolderName || SamePath(dir, sandbox) || (outputDirectory is not null && SamePath(dir, outputDirectory)));
     }
 
     private static void CopyDirectories(string source, string target, Func<string, bool> skip)

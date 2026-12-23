@@ -38,8 +38,25 @@ scene <name> <seconds>s
 - Loop formats close on the title scene.
 - No secrets, mail addresses, home paths, or absolute asset paths.
   Demo data is synthetic. Music declares its license.
-- Actions are named intentions (`vscode.open`, `copy`, `replace`,
-  `terminal.run`, `edit`, `type`), never coordinates.
+- Actions are named intentions (`open`, `copy`, `replace`,
+  `terminal.run`, `vscode.command`), never coordinates.
+- What a hand does in the open file: first the place, `do select "text"`,
+  `do select line "text"`, `do go after "text"` or `do go before "text"`, then
+  `do type "text"` or `do press "ctrl+shift+up" 3 times`. The text of a place
+  is in the file exactly once. Every scene chooses its place itself.
+  About one gesture a second can be followed.
+- `do vscode.command "id" "argument"...` gives the command its arguments;
+  `"{file}"` is the file opened last.
+- `do point at "trend" in preview` lights up what is written there and darkens
+  the rest for about two seconds: a tab that has just appeared, a finding. The
+  text is seen once in the `preview` (or `editor`); part of a longer one will do.
+- `camera push editor then push table` moves inside the recorded window, the
+  moves spread evenly over the scene; `wide` shows all of it. `editor` is its
+  left half, `table`, `diagnostics` (upper) and `chart` (lower) its right one.
+- A command that shows what was typed comes after the line is complete: the
+  product needs a moment to know of it.
+- A scene with `show title` and no `do` is a card with the film's title and the
+  scene's claim.
 - Scene durations sum to each format's budget, counting only/except.
 - Declare `seed` (and `freeze` when time shows) so re-shoots match.
 

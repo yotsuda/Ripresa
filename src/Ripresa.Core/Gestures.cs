@@ -1,0 +1,88 @@
+using System.Text.RegularExpressions;
+
+namespace Ripresa.Core;
+
+// What a hand does in the editor while the camera runs:
+//   select "text" | select line "text" | go after "text" | go before "text"
+//   type "text"   | press "ctrl+shift+up" [4 times]
+//   point at "text" [in preview | in editor]
+// select and go choose the place; type and press act on the place chosen last
+// in the same scene. point lights up what is written somewhere in the window.
+public sealed record Gesture(string Action, string? Target, string Text, int Times)
+{
+    public static readonly IReadOnlySet<string> Actions =
+        new HashSet<string> { "select", "go", "type", "press", "point" };
+
+    private static readonly Regex Form = new(
+        """^(?:(select)(?: (line))?|(go) (after|before)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
+
+    private static readonly Regex Pointing = new(
+        """^point at ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
+
+    public bool ChoosesPlace => Action is "select" or "go";
+
+    // The gesture of a `do` clause; null when it is another action, or not
+    // written in one of the forms above.
+    public static Gesture? Of(Clause clause)
+    {
+        var words = clause.RestText.Trim();
+        if (Pointing.Match(words) is { Success: true } p)
+            return Clause.Unquote(p.Groups[1].Value) is { Length: > 0 } thing
+                ? new("point", p.Groups[2].Success ? p.Groups[2].Value : null, thing, 1) : null;
+        var m = Form.Match(words);
+        if (!m.Success || (m.Groups[8].Success && !m.Groups[6].Success)) return null;
+        string? Group(int i) => m.Groups[i].Success ? m.Groups[i].Value : null;
+        var times = m.Groups[8].Success ? int.TryParse(m.Groups[8].Value, out var n) ? n : 0 : 1;
+        var text = Clause.Unquote(m.Groups[7].Value);
+        return times is < 1 or > 100 || text.Length == 0 ? null
+            : new((Group(1) ?? Group(3) ?? Group(5) ?? Group(6))!, Group(2) ?? Group(4), text, times);
+    }
+
+    // How a key is shown to the viewer: "ctrl+shift+up" is "Ctrl + Shift + ↑".
+    public string KeyLabel => string.Join(" + ", Text.Split('+').Select(key => key.Trim().ToLowerInvariant() switch
+    {
+        "up" => "↑", "down" => "↓", "left" => "←", "right" => "→",
+        "pageup" => "Page Up", "pagedown" => "Page Down", "escape" => "Esc",
+        { Length: > 0 } other => char.ToUpperInvariant(other[0]) + other[1..],
+        _ => "+",
+    }));
+}
+
+// When each gesture of a scene happens, in seconds from the scene's start. The
+// editor acts by it and the renderer shows the keys by it, and every take of a
+// scene is the same.
+public static class GestureTiming
+{
+    private const double Lead = 0.8, Tail = 1.2, Longest = 0.9, Character = 0.15, Pointing = 2;
+
+    // In beats: a press or choosing a place is one, a character typed is less, and
+    // what is pointed at is looked at for longer.
+    private static double Beats(Gesture g) =>
+        g.Action switch { "type" => g.Text.Length * Character, "point" => Pointing, _ => g.Times };
+
+    public static double Beat(IReadOnlyList<Gesture> gestures, double sceneSeconds)
+    {
+        var beats = gestures.Sum(Beats);
+        return beats <= 0 ? Longest : Math.Clamp((sceneSeconds - Lead - Tail) / beats, 0.02, Longest);
+    }
+
+    // Of a point: when it begins and when it ends.
+    public static IReadOnlyList<IReadOnlyList<double>> Schedule(IReadOnlyList<Gesture> gestures, double sceneSeconds)
+    {
+        var beat = Beat(gestures, sceneSeconds);
+        var at = Lead;
+        var all = new List<IReadOnlyList<double>>();
+        foreach (var gesture in gestures)
+        {
+            var (count, step) = gesture.Action switch
+            {
+                "type" => (gesture.Text.Length, beat * Character),
+                "point" => (2, beat * Pointing),
+                _ => (gesture.Times, beat),
+            };
+            all.Add(Enumerable.Range(0, count).Select(i => Math.Round(at + i * step, 3)).ToList());
+            at += beat * Beats(gesture);
+        }
+        return all;
+    }
+}

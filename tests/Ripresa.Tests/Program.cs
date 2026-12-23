@@ -575,6 +575,73 @@ Assert(clipFindings.Error is null && clipFindings.Findings.Any(f => f.Kind == "p
     "personal data in a clip is found");
 Directory.Delete(workTmp, recursive: true);
 
+
+// Gestures: their forms, their timing, and a place chosen in every scene.
+Gesture? Hand(string line) => Gesture.Of(Model.Build(Parser.Parse($"scene a 6s\n  do {line}\n")).Scenes[0].Clauses[0]);
+Assert(Hand("select line \"c'8 d\"") == new Gesture("select", "line", "c'8 d", 1), "select line is read");
+Assert(Hand("press \"ctrl+shift+up\" 4 times") is { Times: 4, KeyLabel: "Ctrl + Shift + ↑" }, "press is read");
+Assert(Hand("type \"a\" 2 times") is null && Hand("go \"a\"") is null && Hand("press \"up\" 0 times") is null,
+    "other forms are no gestures");
+var handText = "film f\n  format wide 16:9 6s\nscene a 6s\n  do open \"m.txt\"\n  do select line \"two\"\n  do press \"ctrl+up\" 3 times\n";
+var handPlan = CapturePlanner.Compile(Model.Build(Parser.Parse(handText)));
+Assert(handPlan.Steps[1].Beats!.SequenceEqual([0.8]) && handPlan.Steps[2].Beats!.SequenceEqual([1.7, 2.6, 3.5]),
+    "the beats follow from the scene's length");
+Assert(!Codes(handText).Any(c => c.StartsWith("ripresa19")), "a scene that chooses its place is fine");
+Assert(Codes(handText.Replace("  do select line \"two\"\n", "")).Contains("ripresa191"), "a key without a place is an error");
+Assert(Codes(handText.Replace("3 times", "three times")).Contains("ripresa190"), "a malformed gesture is an error");
+Assert(Codes(handText.Replace("3 times", "30 times")).Contains("ripresa192"), "too much for the scene is a warning");
+
+var handTmp = Directory.CreateTempSubdirectory("ripresa-hand-").FullName;
+File.WriteAllText(Path.Combine(handTmp, "m.txt"), "one\n  two three\nfour\n");
+CaptureRun ByHand(string lines) => CaptureRunner.Run(CapturePlanner.Compile(Model.Build(Parser.Parse(
+    $"scene a 6s\n  do open \"m.txt\"\n{lines}"))), new FileSystemAdapter(handTmp));
+Assert(ByHand("  do select line \"three\"\n  do type \"2\"\n  do type \"3\"\n  expect text \"23\" visible\n").Completed
+    && File.ReadAllText(Path.Combine(handTmp, "m.txt")) == "one\n  23\nfour\n", "without an editor the file itself is changed");
+Assert(!ByHand("  do select \"o\"\n").Completed, "a place that is not unique stops the shoot");
+Directory.CreateDirectory(Path.Combine(handTmp, "frames"));
+File.WriteAllBytes(Path.Combine(handTmp, "frames", "a.mp4"), [0]);
+var handKeys = Renderer.Compile(Model.Build(Parser.Parse(handText)), null, Path.Combine(handTmp, "frames")).Scenes[0].Keys!;
+Assert(handKeys.Count == 3 && handKeys[1] == new ShownKey("Ctrl + ↑", 2.6, 3.32), "the keys are shown when they are pressed");
+Directory.Delete(handTmp, recursive: true);
+
+
+// `show title` is Ripresa's own card, and a real screenshot gets no drawn cursor.
+var cardTmp = Directory.CreateTempSubdirectory("ripresa-card-").FullName;
+foreach (var name in new[] { "a", "end" }) File.WriteAllBytes(Path.Combine(cardTmp, name + ".png"), [0]);
+var cardFilm = Renderer.Compile(Model.Build(Parser.Parse(
+    "film f\n  title \"T\"\nscene a 2s\n  show grid\nscene end 2s\n  claim \"C\"\n  show title\n")), null, cardTmp);
+Assert(cardFilm.Scenes[0].FrameFile is not null && cardFilm.Scenes[1].FrameFile is null, "the title card is not a screenshot");
+var cardEncoder = new SceneEncoder(1280, 720, cardTmp, null);
+Assert(!cardEncoder.Filters(0, cardFilm, cardFilm.Scenes[0]).Contains("s=18x18"), "no cursor is drawn on a real screenshot");
+Assert(cardEncoder.Filters(1, cardFilm, cardFilm.Scenes[1]).EndsWith("[v1];")
+    && Directory.GetFiles(cardTmp, "text-*.txt").Select(File.ReadAllText).Order().SequenceEqual(["C", "T"]), "the title card has title and claim");
+Directory.Delete(cardTmp, recursive: true);
+
+
+// The camera on recorded pictures: moves spread over the scene, from the whole window.
+var moves = CameraMove.Shots("push editor then push table", 8);
+Assert(moves.Select(m => m.At).SequenceEqual([0, 0.3, 4]) && moves[0].Zoom == 1 && moves[1].X < 0.5 && moves[2].X > 0.5,
+    "the camera goes from one surface to the next");
+Assert(CameraMove.Shots("wide then push grid", 6) is [_, { At: 3, Zoom: > 1 }] && CameraMove.Shots("hold preview", 6).Count == 1
+    && CameraMove.Shots(null, 6).Count == 1, "wide and hold do not move the camera");
+
+
+// Pointing: found by the camera when it is time, kept with the clip, drawn by the renderer.
+Assert(Hand("point at \"trend\" in preview") == new Gesture("point", "preview", "trend", 1)
+    && Hand("point at \"trend\"") is { Target: null } && Hand("point \"trend\"") is null, "point is read");
+Assert(GestureTiming.Schedule([Hand("point at \"a\"")!, Hand("press \"up\"")!], 9).SelectMany(b => b).SequenceEqual([0.8, 2.6, 2.6]),
+    "what is pointed at is looked at for two beats");
+Assert(!Codes("film f\n  format wide 16:9 6s\nscene a 6s\n  do point at \"x\" in preview\n").Any(c => c.StartsWith("ripresa19")),
+    "pointing needs no place in the text");
+var markTmp = Directory.CreateTempSubdirectory("ripresa-mark-").FullName;
+File.WriteAllBytes(Path.Combine(markTmp, "a.mp4"), [0]);
+File.WriteAllText(Mark.FileOf(markTmp, "a"), System.Text.Json.JsonSerializer.Serialize(new[] { new Mark(1, 3, new(0.5, 0.1, 0.1, 0.05)) }));
+var markFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 6s\n  do point at \"x\"\n")), null, markTmp);
+Assert(markFilm.Scenes[0].Marks is [{ From: 1, To: 3, Place.X: 0.5 }]
+    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, markFilm, markFilm.Scenes[0]).Contains("enable='between(t,1,3)'"),
+    "a mark is drawn while it is pointed at");
+Directory.Delete(markTmp, recursive: true);
+
 Console.WriteLine(failures == 0 ? "all tests passed." : $"{failures} failure(s).");
 return failures == 0 ? 0 : 1;
 

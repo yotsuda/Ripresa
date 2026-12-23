@@ -96,6 +96,7 @@ public static class Check
                     diags.Add(At(expect.Node, "ripresa149", Severity.Error,
                         "'expect title visible' only backs a scene that shows the title. Expect something of the product."));
 
+            var chosen = false;                  // a place, by select or go
             foreach (var action in scene.FindAll("do"))
             {
                 var verb = action.Tokens.SkipWhile(x => x.Kind == SyntaxKind.Trivia).Skip(1)
@@ -103,10 +104,26 @@ public static class Check
                 if (!FileSystemAdapter.KnownActions.Contains(verb))
                     diags.Add(At(action.Node, "ripresa146", Severity.Error,
                         $"Unknown action '{verb}'. No adapter can film it. Known: {string.Join(", ", FileSystemAdapter.KnownActions)}."));
+                if (Gesture.Actions.Contains(verb))
+                {
+                    if (Gesture.Of(action) is not { } gesture)
+                        diags.Add(At(action.Node, "ripresa190", Severity.Error,
+                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, or point at \"text\" in preview."));
+                    else if (gesture.ChoosesPlace) chosen = true;
+                    else if (!chosen && gesture.Action != "point")
+                        diags.Add(At(action.Node, "ripresa191", Severity.Error,
+                            $"Where? Choose the place in this scene first: do select \"...\" or do go after \"...\". A scene is filmed again on its own."));
+                }
                 if (Regex.IsMatch(action.RestText, @"\bat\s+\d+\s*,\s*\d+"))
                     diags.Add(At(action.Node, "ripresa147", Severity.Warning,
                         "Coordinate click. Name the target instead; coordinates break when the product moves."));
             }
+
+            var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+            if (gestures.Count > 0 && scene.DurationSeconds is { } filmed and > 0
+                && GestureTiming.Beat(gestures, filmed) < 0.35)
+                diags.Add(At(scene.Node, "ripresa192", Severity.Warning,
+                    $"Scene '{scene.Name}' does more than can be followed in {filmed:0.#}s. Lengthen it or do less."));
 
             if (scene.DurationSeconds is > 15)
                 diags.Add(At(scene.Node, "ripresa148", Severity.Warning,
@@ -176,7 +193,9 @@ public static class Check
                     diags.Add(At(film.Node, "ripresa173", Severity.Warning,
                         $"Loop format '{format.Name}' budgets {format.DurationSeconds:0.#}s; README loops live under a minute."));
                 if (format.Silent)
-                    foreach (var scene in shown.Where(s => s.Find("caption") is null))
+                    foreach (var scene in shown.Where(s => s.Find("caption") is null
+                        // The title card shows the claim itself.
+                        && !(s.Find("show")?.RestText.Trim() == "title" && s.Find("claim") is not null)))
                         diags.Add(At(scene.Node, "ripresa175", Severity.Warning,
                             $"Silent format, but scene '{scene.Name}' has no caption: nothing to read."));
                 // Caption width: at a readable size, a 9:16 frame holds far

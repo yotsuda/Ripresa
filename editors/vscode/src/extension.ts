@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
+import { Gesture, Hand, until } from './hand';
 import { Preview, PreviewMessage } from './preview';
 import { render } from './render';
 
@@ -17,6 +18,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('ripresa.preview', () => openPreview(context)),
     vscode.commands.registerCommand('ripresa.shoot', () => shoot()),
     vscode.commands.registerCommand('ripresa.record', () => record()));
+
+  // A window `ripresa record --launch` opened: it is there to be filmed, and for nothing else.
+  if (process.env.RIPRESA_PLAN) { void film(vscode.Uri.file(process.env.RIPRESA_PLAN)); return; }
 
   const server = serverPath(context);
   if (server) {
@@ -102,7 +106,8 @@ function serverPath(context: vscode.ExtensionContext): string | undefined {
 // external recorder that consumes the same event log.
 interface PlanStep {
   index: number; scene: string; kind: string; action: string;
-  text: string; strings: string[]; sceneStartSeconds: number;
+  text: string; strings: string[]; sceneStartSeconds: number; sceneSeconds: number;
+  gesture?: Gesture | null;
 }
 
 // One line of events.jsonl, the same shape as `ripresa shoot` writes.
@@ -177,7 +182,20 @@ async function record(): Promise<void> {
     title: 'Select plan.json in the record output directory',
   });
   if (!picked?.length) { return; }
-  const planUri = picked[0];
+  await replay(picked[0]);
+}
+
+/** Nothing but the product is on film: the side bars and messages go before the first scene. */
+async function film(planUri: vscode.Uri): Promise<void> {
+  for (const command of ['workbench.action.closeSidebar', 'workbench.action.closeAuxiliaryBar',
+    'workbench.action.closePanel', 'workbench.action.closeAllEditors',
+    'notifications.toggleDoNotDisturbMode', 'notifications.clearAll']) {
+    await vscode.commands.executeCommand(command);
+  }
+  await replay(planUri);
+}
+
+async function replay(planUri: vscode.Uri): Promise<void> {
   const plan = JSON.parse(
     Buffer.from(await vscode.workspace.fs.readFile(planUri)).toString('utf8')) as
     { film: string; workspace?: string; steps: PlanStep[] };
@@ -211,32 +229,56 @@ async function record(): Promise<void> {
     }
     throw new Error(`the recorder did not answer step ${index}`);
   };
-  const finishScene = async (scene: string): Promise<void> => {
-    await new Promise(r => setTimeout(r, 500)); // let the window finish drawing
-    await mark(`${scene}.ready`, 'ready');
+  const hand = new Hand();
+  let began: number | undefined; // when the scene being filmed started; undefined while no camera runs
+  const roll = async (scene: string): Promise<void> => {
+    await mark(`${scene}.roll`, 'roll');
+    await waitFor(vscode.Uri.joinPath(markers, `${scene}.rolling`), 60, `the camera did not start for scene '${scene}'`);
+    began = Date.now() + 200;
+  };
+  const finishScene = async (scene: string, seconds: number): Promise<void> => {
+    if (began !== undefined) { await until(began + seconds * 1000 + 300); }
+    else { await until(Date.now() + 500); } // let the window finish drawing
+    await mark(`${scene}.ready`, String(began ?? 'ready'));
+    began = undefined;
     await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 60,
       `recorder did not ack scene '${scene}'`);
   };
 
-  let currentScene = '';
+  let currentScene = '', currentSeconds = 0;
   let failure: string | undefined;
   try {
     for (const step of plan.steps) {
       if (currentScene && step.scene !== currentScene) {
-        await finishScene(currentScene);
+        await finishScene(currentScene, currentSeconds);
       }
-      currentScene = step.scene;
+      currentScene = step.scene; currentSeconds = step.sceneSeconds;
       let ok = true; let message = 'recorded';
       try {
-        if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
-          await vscode.commands.executeCommand(step.strings[0]);
+        if (step.gesture) {
+          // The camera starts with the first gesture: what comes before it only sets the scene.
+          if (began === undefined) { await roll(step.scene); }
+          if (step.gesture.action === 'point') {
+            // The recorder looks for it; what comes next waits until the viewer has seen it.
+            await until(began! + step.gesture.beats[0] * 1000);
+            ({ ok, message } = await askRecorder(step.index));
+            if (ok) { await until(began! + step.gesture.beats[1] * 1000); }
+          } else {
+            message = await hand.perform(step.gesture, began!);
+            await hand.save();
+          }
+        } else if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
+          await vscode.commands.executeCommand(step.strings[0], ...hand.arguments(step.strings.slice(1)));
           message = `ran command ${step.strings[0]}`;
+          // No command says when what it opened is drawn; for a filmed scene the camera waits for that as well.
+          if (began === undefined) { await until(Date.now() + 3000); }
         } else if (step.kind === 'do' || step.kind === 'expect') {
           ({ ok, message } = await askRecorder(step.index));
           if (ok && step.action === 'vscode.open') {
             const doc = await vscode.workspace.openTextDocument(
               vscode.Uri.joinPath(workspace, step.strings[0]));
             await vscode.window.showTextDocument(doc, { preview: false });
+            hand.opened(doc);
           }
         }
       } catch (err) {
@@ -245,7 +287,7 @@ async function record(): Promise<void> {
       events.push(event(step, ok, message));
       if (!ok) { throw new Error(message); }
     }
-    if (currentScene) { await finishScene(currentScene); }
+    if (currentScene) { await finishScene(currentScene, currentSeconds); }
   } catch (err) {
     failure = err instanceof Error ? err.message : String(err);
   }

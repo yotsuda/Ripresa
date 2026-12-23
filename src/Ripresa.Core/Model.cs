@@ -49,7 +49,7 @@ public sealed record FilmFormat(string Name, string? Aspect, double? DurationSec
         "9:16" => (720, 1280),
         "1:1" => (1080, 1080),
         "4:3" => (960, 720),
-        _ => (1280, 720),
+        _ => (1920, 1080),
     };
 }
 
