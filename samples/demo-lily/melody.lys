@@ -1,0 +1,16 @@
+title "Demo Melody"
+time 4/4
+tempo 120
+
+part melody
+
+section A {
+  melody {
+    c'8 d e f g a b c |
+    c8 b a g f e d c |
+  }
+}
+
+form { ~A }
+
+score { staff melody }

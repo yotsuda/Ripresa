@@ -1,0 +1,96 @@
+{
+  "activationEvents": [
+    "onLanguage:ripresa",
+    "onCommand:ripresa.shoot"
+  ],
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "ripresa.preview",
+        "icon": "$(open-preview)",
+        "title": "Ripresa: Open Preview"
+      },
+      {
+        "command": "ripresa.shoot",
+        "title": "Ripresa: Shoot Capture Plan"
+      },
+      {
+        "command": "ripresa.record",
+        "title": "Ripresa: Record (replay plan, mark scenes)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "ripresa.preview",
+          "group": "navigation",
+          "when": "editorLangId == ripresa"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "ripresa.preview",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorLangId == ripresa"
+      }
+    ],
+    "configuration": {
+      "properties": {
+        "ripresa.languageServerPath": {
+          "default": "",
+          "description": "Path to another Ripresa.LanguageServer executable. Empty: the one shipped in the extension.",
+          "type": "string"
+        }
+      },
+      "title": "Ripresa"
+    },
+    "grammars": [
+      {
+        "language": "ripresa",
+        "path": "./syntaxes/ripresa.tmLanguage.json",
+        "scopeName": "source.ripresa"
+      }
+    ],
+    "languages": [
+      {
+        "aliases": [
+          "Ripresa",
+          "ripresa"
+        ],
+        "configuration": "./language-configuration.json",
+        "extensions": [
+          ".ripresa"
+        ],
+        "id": "ripresa"
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "description": "Write the storyboard. Check the claim. Shoot it again.",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.5.0"
+  },
+  "displayName": "Ripresa — product video storyboards",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "license": "Apache-2.0",
+  "main": "./out/extension.js",
+  "name": "ripresa",
+  "publisher": "yotsuda",
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "version": "0.1.0"
+}

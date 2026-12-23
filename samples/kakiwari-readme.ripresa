@@ -1,0 +1,39 @@
+# Kakiwari README loop: declare the argument, the slides typeset
+# themselves, overflow is named instead of shrunk.
+# Shoot with: ripresa shoot samples/kakiwari-readme.ripresa --out out --adapter kakiwari
+film kakiwari-readme
+  title "Kakiwari"
+  audience "people who let AI write slides"
+  promise "Slides an AI can typeset. Nothing is shrunk to fit."
+  format readme-loop 16:9 30s silent max10MB
+  seed 42
+
+scene declare 7s
+  claim "You declare what each slide argues"
+  do vscode.open "demo-kakiwari/sky.deck"
+  show editor
+  caption "主張を宣言する"
+  expect slides > 1
+  camera wide then push editor
+
+scene typeset 8s
+  claim "Real text, measured in the real font"
+  show preview
+  caption "実フォントで測って組む"
+  expect check passes
+  camera push preview
+
+scene idiom 7s
+  claim "Same content, another idiom"
+  do edit "slide list/steps"
+  show preview
+  caption "中身はそのまま、形だけ替える"
+  expect check passes
+  camera hold preview
+
+scene closing 8s
+  claim "Nothing is shrunk to fit"
+  show title
+  caption "Kakiwari"
+  expect title visible
+  camera hold title

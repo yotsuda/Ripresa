@@ -1,0 +1,659 @@
+using System.Text.Json.Nodes;
+using Ripresa.Core;
+
+// Self-test console app: no test-framework dependency, exits non-zero on failure.
+
+var failures = 0;
+void Assert(bool condition, string name)
+{
+    Console.WriteLine($"{(condition ? "ok  " : "FAIL")} {name}");
+    if (!condition) failures++;
+}
+
+const string sample = """
+# comment line
+film demo
+  title "Demo"
+  promise "It works"
+  seed 42
+  format loop 16:9 9s silent
+
+scene open 4s
+  claim "It opens"
+  show grid
+  caption "開く"
+  expect check passes
+
+scene close 5s
+  claim "It closes"
+  show title
+  caption "閉じる"
+  expect title visible
+""";
+
+// Red-green tree is full-fidelity.
+var tree = Parser.Parse(sample);
+Assert(tree.Root.ToFullText() == sample, "tree round-trips source exactly");
+Assert(tree.Root.Width == sample.Length, "root width equals source length");
+
+// Red nodes carry parent and position; green nodes do not.
+var sceneNode = tree.Root.Children().First(n => n.Kind == SyntaxKind.SceneDecl);
+Assert(sceneNode.Parent?.Kind == SyntaxKind.CompilationUnit, "red node knows its parent");
+Assert(sample[sceneNode.Position..].StartsWith("scene open"), "red node position is absolute");
+
+// Model extraction.
+var board = Model.Build(tree);
+Assert(board.Film?.Title == "Demo", "film title");
+Assert(board.Scenes.Count == 2 && board.Scenes[0].DurationSeconds == 4, "scenes and durations");
+Assert(board.Film?.Formats[0].Aspect == "16:9", "format aspect");
+
+// Clean sample passes check.
+Assert(Check.Run(tree).Count == 0, "clean storyboard has no diagnostics");
+
+// Claim without expect is an error.
+var noExpect = Parser.Parse(sample.Replace("  expect check passes\n", ""));
+Assert(Check.Run(noExpect).Any(d => d.Code == "ripresa140" && d.Severity == Severity.Error),
+    "claim without expect errors");
+
+// Duplicate scene names error.
+var dup = Parser.Parse(sample.Replace("scene close", "scene open"));
+Assert(Check.Run(dup).Any(d => d.Code == "ripresa110"), "duplicate scene name errors");
+
+// Caption too long for the scene warns.
+var fast = Parser.Parse(sample.Replace("caption \"開く\"",
+    "caption \"これは四秒ではとても読み切れないくらい長い字幕で、視聴者は置いていかれてしまいます。誰も読めません\""));
+Assert(Check.Run(fast).Any(d => d.Code == "ripresa150"), "unreadable caption warns");
+
+// Secrets must not be filmed.
+var secret = Parser.Parse(sample.Replace("show grid", "do type \"password=hunter2\""));
+Assert(Check.Run(secret).Any(d => d.Code == "ripresa160"), "secret in a clause errors");
+
+// Unknown clause errors, unknown text never crashes the parser.
+var unknown = Parser.Parse("scene x 1s\n  frobnicate the thing\n");
+Assert(Check.Run(unknown).Any(d => d.Code == "ripresa120"), "unknown clause errors");
+Assert(Parser.Parse("!!! ???\n").Root.ToFullText() == "!!! ???\n", "garbage still round-trips");
+
+// Duration budget mismatch warns.
+var over = Parser.Parse(sample.Replace("9s silent", "30s silent"));
+Assert(Check.Run(over).Any(d => d.Code == "ripresa170"), "format budget mismatch warns");
+
+
+// Capture plan: steps in scene order, timing accumulates.
+var shootBoard = Model.Build(Parser.Parse("""
+film demo
+  title "Demo"
+  promise "It works"
+  format loop 16:9 9s silent
+scene open 4s
+  claim "It opens"
+  do vscode.open "demo/access.log"
+  show grid
+  caption "開く"
+  expect rows > 2
+scene place 5s
+  claim "Place the book"
+  do copy "demo/investigation.soro" to "demo/logs/"
+  caption "置くだけ"
+  expect title visible
+"""));
+var plan = CapturePlanner.Compile(shootBoard);
+Assert(plan.Steps.Count == 7 && plan.TotalSeconds == 9, "plan steps and total time");
+Assert(plan.Steps[0].Action == "vscode.open" && plan.Steps[4].SceneStartSeconds == 4,
+    "plan order and scene timing");
+Assert(plan.ToJson().Contains("\"film\": \"demo\""), "plan serialises to JSON");
+
+// Dry run mutates nothing and leaves expects pending.
+var tmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-test-" + Guid.NewGuid().ToString("N"))).FullName;
+Directory.CreateDirectory(Path.Combine(tmp, "demo", "logs"));
+File.WriteAllText(Path.Combine(tmp, "demo", "access.log"), "a\nb\nc\n");
+File.WriteAllText(Path.Combine(tmp, "demo", "investigation.soro"), "# book\n");
+var dry = CaptureRunner.Run(plan, new DryRunAdapter(tmp));
+Assert(dry.Completed && !File.Exists(Path.Combine(tmp, "demo", "logs", "investigation.soro")),
+    "dry run completes without mutating");
+Assert(dry.Events.Any(e => e.Kind == "expect" && e.Message.StartsWith("pending")),
+    "dry run leaves expects pending");
+
+// Real shoot performs file actions and evaluates observable expects.
+var real = CaptureRunner.Run(plan, new FileSystemAdapter(tmp));
+Assert(real.Completed && File.Exists(Path.Combine(tmp, "demo", "logs", "investigation.soro")),
+    "real shoot copies the book");
+Assert(real.Events.Any(e => e.Message.Contains("rows = 3")), "rows expect is evaluated");
+Assert(real.ToJsonLines().Split('\n').Length == plan.Steps.Count, "event log has one line per step");
+
+// An expect the adapter cannot observe stops the shoot; it never passes silently.
+var unobservable = CapturePlanner.Compile(Model.Build(Parser.Parse("""
+film demo
+  title "Demo"
+  promise "It works"
+  format loop 16:9 4s silent
+scene open 4s
+  claim "It opens"
+  show grid
+  caption "開く"
+  expect check passes
+  show title
+""")));
+var stopped = CaptureRunner.Run(unobservable, new FileSystemAdapter(tmp));
+Assert(!stopped.Completed && stopped.Events.Count == 3,
+    "unobservable expect stops the shoot");
+
+// Unknown actions are refused, not filmed.
+var unknownAction = CapturePlanner.Compile(Model.Build(Parser.Parse(
+    "scene x 1s\n  claim \"x\"\n  do frobnicate \"y\"\n  caption \"x\"\n  expect title visible\n")));
+Assert(!CaptureRunner.Run(unknownAction, new DryRunAdapter(tmp)).Completed,
+    "unknown action refused in dry run");
+Directory.Delete(tmp, recursive: true);
+
+
+// Soro adapter: product expects are observed through the probe, and a file
+// change invalidates the previous observation.
+var soroTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-soro-" + Guid.NewGuid().ToString("N"))).FullName;
+Directory.CreateDirectory(Path.Combine(soroTmp, "demo", "logs"));
+File.WriteAllText(Path.Combine(soroTmp, "demo", "logs", "access.log"), "a\nb\n");
+File.WriteAllText(Path.Combine(soroTmp, "demo", "logs", "access-v2.log"), "v2\n");
+File.WriteAllText(Path.Combine(soroTmp, "demo", "investigation.soro"), "# book\n");
+var probe = new FakeSoroProbe();
+var soroPlan = CapturePlanner.Compile(Model.Build(Parser.Parse("""
+film demo
+  title "Demo"
+  promise "It works"
+  format loop 16:9 18s silent
+scene place 6s
+  claim "Place the book"
+  do copy "demo/investigation.soro" to "demo/logs/"
+  do vscode.open "demo/logs/investigation.soro"
+  caption "置くだけ"
+  expect check passes
+scene break 6s
+  claim "Format drift stops"
+  do replace "demo/logs/access.log" with "demo/logs/access-v2.log"
+  caption "止まる"
+  expect diagnostic contains "column"
+scene edit 6s
+  claim "Only affected cells recalculate"
+  caption "直した所だけ"
+  expect recalculated < total
+""")));
+var soroRun = CaptureRunner.Run(soroPlan, new SoroAdapter(soroTmp, probe));
+Assert(soroRun.Events.Any(e => e.Message.StartsWith("soro check passed")),
+    "check passes observed through Soro probe");
+Assert(soroRun.Events.Any(e => e.Message.Contains("diagnostic observed")),
+    "diagnostic contains observed through Soro probe");
+Assert(probe.Calls == 2, "file change invalidates the cached observation");
+Assert(!soroRun.Completed
+    && soroRun.Events[^1].Message.Contains("not exposed"),
+    "recalculated count stops the shoot until Soro exposes it");
+Directory.Delete(soroTmp, recursive: true);
+
+
+// Renderer: timeline timing, evidence from the event log, frames, preview.
+var timeline = Renderer.Compile(shootBoard, real.Events);
+Assert(timeline.TotalSeconds == 9 && timeline.Scenes[1].StartSeconds == 4,
+    "timeline timing accumulates");
+Assert(timeline.Scenes[0].Evidence.Any(e => e.Contains("rows = 3")),
+    "evidence from the shoot lands in the timeline");
+Assert(Renderer.FrameSvg(timeline, timeline.Scenes[0]).Contains("開く"),
+    "frame card carries the caption");
+Assert(Renderer.PreviewHtml(timeline).Contains("置くだけ"),
+    "animated preview carries captions");
+Assert(timeline.ToJson().Contains("\"totalSeconds\": 9"), "timeline serialises");
+
+
+// Expanded check: each new rule fires on its own example, and the clean
+// sample above still passes (asserted earlier).
+bool Has(string src, string code) => Check.Run(Parser.Parse(src)).Any(d => d.Code == code);
+string Scene(string body) =>
+    "film demo\n  title \"Demo\"\n  promise \"It works\"\n  seed 42\n  format loop 16:9 4s silent\n" +
+    "scene open 4s\n" + body;
+Assert(Has(Scene("  claim \"世界最速のログ分析\"\n  show grid\n  caption \"速い\"\n  expect check passes\n"), "ripresa142"),
+    "superlative claim warns");
+Assert(Has(Scene("  claim \"x\"\n  show hologram\n  caption \"x\"\n  expect title visible\n"), "ripresa143"),
+    "unknown show target warns");
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  caption \"x\"\n  expect title visible\n  camera push sidebar\n"), "ripresa144"),
+    "camera to unshown surface warns");
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  caption \"x\"\n  expect vibes are good\n"), "ripresa145"),
+    "unobservable expect form warns");
+Assert(Has(Scene("  claim \"x\"\n  do frobnicate \"y\"\n  show grid\n  caption \"x\"\n  expect title visible\n"), "ripresa146"),
+    "unknown action errors at check time");
+Assert(Has(Scene("  claim \"x\"\n  do web.click at 120,340\n  show browser\n  caption \"x\"\n  expect title visible\n"), "ripresa147"),
+    "coordinate click warns");
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  caption \"x\"\n  voice \"これは四秒ではとても読み切れないくらい長いナレーションで、視聴者は置いていかれてしまいます\"\n  expect title visible\n"), "ripresa151"),
+    "unreadable narration warns");
+Assert(Has(Scene("  claim \"x\"\n  do vscode.open \"/Users/someone/secret.log\"\n  show grid\n  caption \"x\"\n  expect title visible\n"), "ripresa161"),
+    "personal path errors");
+Assert(Has("film demo\n  title \"Demo\"\n  promise \"p\"\n  format loop 16:9 4s silent\nmusic \"assets/calm.mp3\"\nscene open 4s\n  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n", "ripresa162"),
+    "music without license warns");
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  expect title visible\n"), "ripresa175"),
+    "silent scene without caption warns");
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  caption \"x\"\n  expect title visible\n"), "ripresa176"),
+    "loop not closing on title warns");
+
+
+// Real frames: a recorder screenshot replaces the card for its scene only.
+var framesTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-frames-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllBytes(Path.Combine(framesTmp, "open.png"), [0x89, 0x50]);
+var withFrames = Renderer.Compile(shootBoard, real.Events, framesTmp);
+Assert(withFrames.Scenes[0].FrameFile is not null && withFrames.Scenes[1].FrameFile is null,
+    "real frame replaces only its scene's card");
+Assert(withFrames.ToJson().Contains("open.png"), "timeline names the real frame");
+Directory.Delete(framesTmp, recursive: true);
+
+
+// Recorder: marker protocol with a simulated editor and screenshotter.
+var recordTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-record-" + Guid.NewGuid().ToString("N"))).FullName;
+var fakeShot = new FakeScreenshotter();
+var editor = Task.Run(() =>
+{
+    var markers = Path.Combine(recordTmp, "markers");
+    while (!Directory.Exists(markers)) Thread.Sleep(20);
+    foreach (var scene in new[] { "open", "place" })
+    {
+        File.WriteAllText(Path.Combine(markers, scene + ".ready"), "ready");
+        while (!File.Exists(Path.Combine(markers, scene + ".ack"))) Thread.Sleep(20);
+    }
+    File.WriteAllText(Path.Combine(markers, "done"), "done");
+});
+var (recordOk, _) = Recorder.Run(shootBoard, ".", recordTmp, fakeShot,
+    new RecordEnvironment("linux", "Default Dark Modern", 1280, 720, null),
+    TimeSpan.FromSeconds(30));
+editor.Wait();
+Assert(recordOk && fakeShot.Shots.Count == 2, "recorder photographs each scene on its marker");
+Assert(File.Exists(Path.Combine(recordTmp, "plan.json"))
+    && File.Exists(Path.Combine(recordTmp, "environment.json"))
+    && File.Exists(Path.Combine(recordTmp, "frames", "open.png")),
+    "recorder writes plan, environment and frames");
+Assert(Recorder.LaunchCommand("code", "/tmp/p", "/tmp/w").Contains("--user-data-dir"),
+    "launch command isolates the editor profile");
+Directory.Delete(recordTmp, recursive: true);
+
+
+var typingBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  format loop 16:9 4s silent\n" +
+    "scene edit 4s\n  claim \"x\"\n  do edit \"col 合計 = 数量 * 単価\"\n  show grid\n  caption \"x\"\n  expect title visible\n"));
+Assert(Renderer.Compile(typingBoard).Scenes[0].Typing == "col 合計 = 数量 * 単価",
+    "typing text derived from do edit");
+
+
+// Freshness: same shoot is fresh; a broken expect names its scene.
+var baselineEvents = real.Events;
+Assert(Freshness.Compare(baselineEvents, baselineEvents).Fresh,
+    "identical shoot is fresh");
+var broken = baselineEvents.Select(e =>
+    e.Scene == "place" && e.Kind == "expect"
+        ? e with { Ok = false, Message = "check failed: column missing" } : e).ToList();
+var staleReport = Freshness.Compare(baselineEvents, broken);
+Assert(!staleReport.Fresh && staleReport.Stale.Count == 1
+    && staleReport.Stale[0].Scene == "place",
+    "broken expect marks only its scene stale");
+var roundTrip = Freshness.ReadEvents(real.ToJsonLines());
+Assert(roundTrip.Count == baselineEvents.Count
+    && Freshness.Compare(baselineEvents, roundTrip).Fresh,
+    "events survive a jsonl round trip");
+
+
+// Formats: only/except select scenes per format; unknown format errors.
+var formatBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n" +
+    "  format loop 16:9 8s silent\n  format social 9:16 4s silent\n" +
+    "scene open 4s\n  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n" +
+    "scene detail 4s\n  except social\n  claim \"y\"\n  show grid\n  caption \"y\"\n  expect title visible\n"));
+Assert(Renderer.Compile(formatBoard, null, null, "social").Scenes.Count == 1
+    && Renderer.Compile(formatBoard, null, null, "loop").Scenes.Count == 2,
+    "except drops a scene from one format only");
+Assert(Check.Run(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  format loop 16:9 4s silent\n" +
+    "scene open 4s\n  only nowhere\n  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n"))
+    .Any(d => d.Code == "ripresa177"), "only naming no format errors");
+
+
+// Frame inspection with a fake OCR: secrets in the picture are found.
+var inspectTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-inspect-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllBytes(Path.Combine(inspectTmp, "open.png"), [0x89, 0x50]);
+var (findings, inspectError) = FrameInspector.Inspect(
+    shootBoard, inspectTmp, new FakeOcr("token = abc123 and 20 rows"));
+Assert(inspectError is null
+    && findings.Any(f => f.Kind == "secret-in-frame" && f.Scene == "open")
+    && findings.Any(f => f.Kind == "missing-frame"),
+    "inspector finds secret in frame and missing frames");
+Directory.Delete(inspectTmp, recursive: true);
+Assert(Check.Run(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  format social 9:16 4s silent\n" +
+    "scene open 4s\n  claim \"x\"\n  show grid\n" +
+    "  caption \"これは縦画面では二行に収まらないくらい長い字幕で、スマホでは読めなくなってしまいます\"\n" +
+    "  expect title visible\n")).Any(d => d.Code == "ripresa178"),
+    "overlong caption for 9:16 warns");
+
+
+var seeded = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 42\n  freeze \"2026-12-22T09:00:00\"\n" +
+    "  format loop 16:9 4s silent\nscene open 4s\n  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n"));
+Assert(seeded.Film?.Seed == "42" && seeded.Film?.FrozenAt == "2026-12-22T09:00:00",
+    "seed and freeze parse");
+
+
+Assert(Templates.All.Values.All(tpl =>
+    !Check.Run(Parser.Parse(tpl)).Any(d => d.Severity == Severity.Error)),
+    "every template is check-clean");
+Assert(Renderer.PreviewHtml(timeline).Contains("id=scrub"),
+    "preview carries a scrub bar");
+
+
+var audioBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 42\n" +
+    "  format youtube 16:9 9s\nmusic \"bgm.mp3\" license \"CC0\"\n" +
+    "scene open 4s\n  claim \"x\"\n  show grid\n  caption \"x\"\n  voice \"hello\"\n  expect title visible\n" +
+    "scene close 5s\n  claim \"y\"\n  show title\n  caption \"y\"\n  voice \"bye\"\n  expect title visible\n"));
+var audioPlan = AudioPlanner.Plan(audioBoard, "youtube");
+Assert(audioPlan.Lines.Count == 2 && audioPlan.Lines[1].StartSeconds == 4
+    && audioPlan.MusicFile == "bgm.mp3", "audio plan places voice at scene starts");
+var graph = AudioPlanner.FilterGraph(audioPlan, 9);
+Assert(graph.Contains("sidechaincompress") && graph.Contains("loudnorm")
+    && graph.Contains("adelay=4000"), "filter graph ducks music and normalises");
+
+
+var clipTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-clip-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllBytes(Path.Combine(clipTmp, "open.mp4"), [0]);
+File.WriteAllBytes(Path.Combine(clipTmp, "open.png"), [0]);
+var clipTimeline = Renderer.Compile(shootBoard, null, clipTmp);
+Assert(clipTimeline.Scenes[0].ClipFile is not null,
+    "recorded clip wins over still frame");
+Directory.Delete(clipTmp, recursive: true);
+
+
+// Lily# adapter with a fake probe.
+var lilyTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-lily-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllText(Path.Combine(lilyTmp, "melody.lys"), "title \"x\"");
+var lilyBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 42\n" +
+    "  format loop 16:9 8s silent\n" +
+    "scene open 4s\n  claim \"x\"\n  do vscode.open \"melody.lys\"\n  show preview\n  caption \"x\"\n  expect check passes\n" +
+    "scene close 4s\n  claim \"y\"\n  show title\n  caption \"y\"\n  expect notes > 8\n"));
+var lilyRun = CaptureRunner.Run(CapturePlanner.Compile(lilyBoard),
+    new LilyAdapter(lilyTmp, new FakeLilyProbe()));
+Assert(lilyRun.Completed, "lily adapter observes check and note count");
+Directory.Delete(lilyTmp, recursive: true);
+
+
+var kakiTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-kaki-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllText(Path.Combine(kakiTmp, "sky.deck"), "deck x\nslide a\nslide b\n");
+var kakiBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 42\n" +
+    "  format loop 16:9 8s silent\n" +
+    "scene open 4s\n  claim \"x\"\n  do vscode.open \"sky.deck\"\n  show preview\n  caption \"x\"\n  expect slides > 1\n" +
+    "scene close 4s\n  claim \"y\"\n  show title\n  caption \"y\"\n  expect check passes\n"));
+var kakiRun = CaptureRunner.Run(CapturePlanner.Compile(kakiBoard),
+    new KakiwariAdapter(kakiTmp, new FakeKakiwariProbe()));
+Assert(kakiRun.Completed, "kakiwari adapter observes fit and slide count");
+Directory.Delete(kakiTmp, recursive: true);
+
+
+var suoTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-suo-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllText(Path.Combine(suoTmp, "melody.lys"), "title \"x\"");
+var suoBoard = Model.Build(Parser.Parse(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 42\n" +
+    "  format loop 16:9 8s\n" +
+    "scene open 4s\n  claim \"x\"\n  show preview\n  caption \"x\"\n  play \"melody.lys\"\n  expect audio audible\n" +
+    "scene close 4s\n  claim \"y\"\n  show title\n  caption \"y\"\n  play \"melody.lys\"\n  expect audio changed\n"));
+var suoRun = CaptureRunner.Run(CapturePlanner.Compile(suoBoard),
+    new SuonatoreAdapter(suoTmp, new FakeSuonatoreProbe()));
+Assert(suoRun.Completed, "suonatore adapter observes audible and changed audio");
+Directory.Delete(suoTmp, recursive: true);
+
+
+// The sandbox: a path that leads out is refused, and the output folder may lie
+// inside the storyboard folder, however it is spelled.
+var boxTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-box-" + Guid.NewGuid().ToString("N"))).FullName;
+var story = Directory.CreateDirectory(Path.Combine(boxTmp, "story")).FullName;
+Directory.CreateDirectory(Path.Combine(story, "demo"));
+File.WriteAllText(Path.Combine(story, "demo", "a.txt"), "inside");
+File.WriteAllText(Path.Combine(boxTmp, "victim.txt"), "original");
+foreach (var outName in new[] { "out", "out/", "." })
+{
+    var box = Path.Combine(story, outName, "sandbox");
+    Sandbox.CopyTree(story, box, Path.Combine(story, outName));
+    Assert(File.Exists(Path.Combine(box, "demo", "a.txt"))
+        && Directory.GetDirectories(box, "sandbox", SearchOption.AllDirectories).Length == 0,
+        $"sandbox copy ends with --out {outName}");
+    Directory.Delete(box, recursive: true);
+}
+var escape = CapturePlanner.Compile(Model.Build(Parser.Parse(
+    "scene x 1s\n  do replace \"../victim.txt\" with \"demo/a.txt\"\n")));
+Assert(!CaptureRunner.Run(escape, new FileSystemAdapter(story)).Completed
+    && !CaptureRunner.Run(escape, new DryRunAdapter(story)).Completed
+    && File.ReadAllText(Path.Combine(boxTmp, "victim.txt")) == "original",
+    "a path out of the sandbox is refused");
+Directory.Delete(boxTmp, recursive: true);
+
+Assert(Has(Scene("  claim \"x\"\n  show grid\n  caption \"x\"\n  expect title visible\n"), "ripresa149")
+    && !Has(Scene("  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n"), "ripresa149"),
+    "title visible backs only the title scene");
+
+// The recorder answers the editor's steps through the adapter, and markers of
+// an earlier recording do not end the new one.
+var askTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-ask-" + Guid.NewGuid().ToString("N"))).FullName;
+var askBox = Directory.CreateDirectory(Path.Combine(askTmp, "sandbox")).FullName;
+File.WriteAllText(Path.Combine(askBox, "a.log"), "1\n2\n");
+var askMarkers = Directory.CreateDirectory(Path.Combine(askTmp, "markers")).FullName;
+File.WriteAllText(Path.Combine(askMarkers, "failed"), "from last time");
+var askBoard = Model.Build(Parser.Parse(
+    "scene open 1s\n  do vscode.open \"a.log\"\n  expect rows > 1\n  expect check passes\n"));
+var answers = new List<string>();
+var asker = Task.Run(() =>
+{
+    while (File.Exists(Path.Combine(askMarkers, "failed"))) Thread.Sleep(20);
+    for (var i = 0; i < 3; i++)
+    {
+        File.WriteAllText(Path.Combine(askMarkers, $"step-{i}.request"), "");
+        var answer = Path.Combine(askMarkers, $"step-{i}.result");
+        // As the extension does: a file just put there can still be held for a moment.
+        for (string? read = null; read is null; Thread.Sleep(20))
+            try { answers.Add(read = File.ReadAllText(answer)); }
+            catch (IOException) { }
+    }
+    File.WriteAllText(Path.Combine(askMarkers, "stop.tmp"), "stopped");
+    File.Move(Path.Combine(askMarkers, "stop.tmp"), Path.Combine(askMarkers, "failed"));
+});
+var (askOk, askMessage) = Recorder.Run(askBoard, ".", askTmp, new FakeScreenshotter(),
+    new RecordEnvironment("windows", "x", 1, 1, null), TimeSpan.FromSeconds(30),
+    new FileSystemAdapter(askBox), askBox);
+asker.Wait();
+Assert(!askOk && askMessage.Contains("stopped") && answers[1].Contains("rows = 2")
+    && answers[0].Contains("\"ok\":true") && answers[2].Contains("\"ok\":false"),
+    "recorder observes expects for the editor and refuses what it cannot observe");
+Directory.Delete(askTmp, recursive: true);
+
+// The encoder: a Windows path keeps its drive, a long caption gets smaller.
+Assert(SceneEncoder.FilterPath(@"C:\a b\c.txt") == @"'C\:/a b/c.txt'", "filter path escapes the drive");
+Assert(SceneEncoder.FitSize("短い", 40, 1200) == 40
+    && SceneEncoder.FitSize(new string('字', 28), 40, 676) == 24, "a caption fits its width");
+
+
+// The editor's preview: shots per format point at scenes and lines, findings
+// land in their scene, and text that is not a storyboard yet still answers.
+var previewNode = StoryboardPreview.Build(
+    "film demo\n  title \"Demo\"\n  promise \"p\"\n  seed 1\n" +
+    "  format loop 16:9 8s silent\n  format social 9:16 4s silent\n" +
+    "scene detail 4s\n  except social\n  claim \"y\"\n  show grid\n  caption \"y\"\n\n" +
+    "scene close 4s\n  claim \"x\"\n  show title\n  caption \"x\"\n  expect title visible\n");
+Assert(previewNode["formats"]![0]!["shots"]!.AsArray().Count == 2
+    && (int)previewNode["formats"]![1]!["shots"]![0]!["scene"]! == 1
+    && (int)previewNode["formats"]![1]!["height"]! == 1280
+    && (int)previewNode["scenes"]![1]!["line"]! == 12
+    && (int)previewNode["scenes"]![1]!["clauses"]![0]!["line"]! == 13,
+    "preview leads from shots to scenes and lines");
+Assert((string?)previewNode["scenes"]![0]!["findings"]![0]!["code"] == "ripresa140"
+    && previewNode["scenes"]![1]!["findings"]!.AsArray().Count == 0,
+    "preview puts a finding in its scene");
+Assert(new[] { "", "scene", "film x\n", "???", "scene a\n  caption \"" }
+    .All(text => StoryboardPreview.Build(text)["formats"]!.AsArray().Count == 1),
+    "preview answers for unfinished text");
+
+
+// Outputs: a shared ripresa-out counts only when it holds this film, a video is
+// old once the text or a frame is newer, and frames reach the preview.
+var outTmp = Directory.CreateDirectory(
+    Path.Combine(Path.GetTempPath(), "ripresa-outputs-" + Guid.NewGuid().ToString("N"))).FullName;
+var filmPath = Path.Combine(Directory.CreateDirectory(Path.Combine(outTmp, "samples")).FullName, "a.ripresa");
+var filmText = "film one\n  format loop 16:9 4s\nscene open 4s\n  caption \"x\"\n  camera push grid\n";
+var ownOut = Path.Combine(outTmp, "samples", "ripresa-out", "a");
+var sharedOut = Directory.CreateDirectory(Path.Combine(outTmp, "ripresa-out", "frames")).Parent!.FullName;
+File.WriteAllText(Path.Combine(sharedOut, "plan.json"), "{\"film\":\"other\"}");
+Assert(Outputs.Folder(filmPath, "one") == ownOut, "another film's outputs are not used");
+File.WriteAllText(Path.Combine(sharedOut, "plan.json"), "{\"film\":\"one\"}");
+Assert(Outputs.Folder(filmPath, "one") == sharedOut, "outputs above the storyboard are found");
+var framePng = Path.Combine(sharedOut, "frames", "open.png");
+File.WriteAllBytes(framePng, [0]);
+File.SetLastWriteTimeUtc(framePng, DateTime.UtcNow.AddMinutes(-5));
+var loopMp4 = Path.Combine(Directory.CreateDirectory(Path.Combine(sharedOut, "loop")).FullName, "one-loop.mp4");
+File.WriteAllBytes(loopMp4, [0]);
+new VideoManifest("one", "loop", Freshness.StoryboardHash(filmText), "one-loop.mp4", null).Write(loopMp4);
+JsonNode Loop(string text) => StoryboardPreview.Build(text, filmPath)["formats"]![0]!;
+Assert((string?)Loop(filmText)["shots"]![0]!["frame"]!["path"] == framePng
+    && (string?)Loop(filmText)["shots"]![0]!["camera"] == "push", "a recorded frame reaches the preview");
+Assert((string?)Loop(filmText)["video"]!["file"]!["path"] == loopMp4
+    && !(bool)Loop(filmText)["video"]!["stale"]!, "a rendered video reaches the preview");
+Assert((bool)Loop(filmText + "# edited\n")["video"]!["stale"]!, "an edit makes the video old");
+File.SetLastWriteTimeUtc(framePng, DateTime.UtcNow.AddMinutes(5));
+Assert((bool)Loop(filmText)["video"]!["stale"]!, "a newer frame makes the video old");
+Assert(StoryboardPreview.Build(filmText)["formats"]![0]!["video"] is null, "an unsaved text has no outputs");
+Directory.Delete(outTmp, recursive: true);
+
+
+// What the author wrote reaches the check: unclosed quotes, film clauses, secrets in the film.
+string[] Codes(string text) => Check.Run(Parser.Parse(text)).Select(d => d.Code).ToArray();
+var fine = "film f\n  format wide 16:9 4s\nscene a 4s\n  caption \"x\"\n";
+Assert(Codes("film f\nscene a 4s\n  caption \"open\n").Contains("ripresa002"), "an unclosed quote is an error");
+Assert(!Codes(fine).Contains("ripresa002"), "a closed quote is none");
+Assert(Clause.Unquote("\"say \\\"hi\\\" in C:\\temp\"") == "say \"hi\" in C:\\temp", "escaped quotes are read, paths kept");
+Assert(Codes(fine.Replace("format", "titel \"x\"\n  format")).Contains("ripresa121"), "an unknown film clause is an error");
+Assert(!Codes(fine).Contains("ripresa121"), "a known film clause is none");
+Assert(Codes(fine.Replace("format", "title \"C:\\Users\\someone\\x\"\n  format")).Contains("ripresa161"),
+    "personal data in the film's own clauses is found");
+
+// Narration is wrong only where every format of the scene is silent.
+var twoFormats = "film f\n  format wide 16:9 4s\n  format loop 16:9 4s silent\nscene a 4s\n  caption \"x\"\n  voice \"y\"\n";
+Assert(!Codes(twoFormats).Contains("ripresa174"), "a silent format beside a narrated one is fine");
+Assert(Codes(twoFormats.Replace("  format wide 16:9 4s\n", "")).Contains("ripresa174"), "narration nobody can hear is an error");
+
+// A verify looks at every scene; a shoot stops at the first failure.
+var workTmp = Directory.CreateTempSubdirectory("ripresa-tests-").FullName;
+var stepsBoard = Model.Build(Parser.Parse(
+    "film f\nscene a 2s\n  do terminal.run \"exit 3\"\nscene b 2s\n  do terminal.run \"echo hello\"\n  expect text \"hello\" visible\n"));
+var stepsPlan = CapturePlanner.Compile(stepsBoard);
+var halted = CaptureRunner.Run(stepsPlan, new FileSystemAdapter(workTmp));
+var looked = CaptureRunner.Run(stepsPlan, new FileSystemAdapter(workTmp), keepGoing: true);
+Assert(halted.Events.Count == 1 && !halted.Completed, "a shoot stops at the first failure");
+Assert(looked.Events.Count == stepsPlan.Steps.Count && !looked.Completed
+    && looked.Events.Skip(1).All(e => e.Ok), "a verify goes on, and reads what the terminal printed");
+
+// Processes: both streams filled do not block, and a timeout ends.
+var noisy = Processes.RunShell(OperatingSystem.IsWindows()
+    ? "for /l %i in (1,1,4000) do @(echo 0123456789012345678901234567890123456789& echo 0123456789012345678901234567890123456789>&2)"
+    : "i=0; while [ $i -lt 4000 ]; do echo 0123456789012345678901234567890123456789; echo 0123456789012345678901234567890123456789 >&2; i=$((i+1)); done",
+    TimeSpan.FromSeconds(60));
+Assert(!noisy.TimedOut && noisy.Output.Length > 100_000 && noisy.Error.Length > 100_000, "a command that fills both streams ends");
+Assert(Processes.RunShell(OperatingSystem.IsWindows() ? "ping -n 30 127.0.0.1" : "sleep 30",
+    TimeSpan.FromSeconds(1)).TimedOut, "a command that takes too long is stopped");
+
+// Inspect looks into clips too.
+var clipDir = Directory.CreateDirectory(Path.Combine(workTmp, "frames")).FullName;
+File.WriteAllBytes(Path.Combine(clipDir, "a.mp4"), [0]);
+var clipBoard = Model.Build(Parser.Parse("film f\nscene a 2s\n  caption \"x\"\n"));
+var clipFindings = FrameInspector.Inspect(clipBoard, clipDir, new FakeOcr("C:\\Users\\someone\\x"), new OnePictureSampler());
+Assert(clipFindings.Error is null && clipFindings.Findings.Any(f => f.Kind == "personal-in-frame"),
+    "personal data in a clip is found");
+Directory.Delete(workTmp, recursive: true);
+
+Console.WriteLine(failures == 0 ? "all tests passed." : $"{failures} failure(s).");
+return failures == 0 ? 0 : 1;
+
+// Fake Soro: the book passes until the log format drifts, then the report
+// names the missing column. Keyed on the sandbox log content, like the real
+// product would be.
+sealed class FakeSoroProbe : ISoroProbe
+{
+    public int Calls;
+    public (int, string) Check(string bookPath)
+    {
+        Calls++;
+        var log = Path.Combine(Path.GetDirectoryName(bookPath)!, "access.log");
+        return File.ReadAllText(log).StartsWith("v2")
+            ? (1, "error SR111: column 'level' is not in the log")
+            : (0, "✓ the conditions hold");
+    }
+}
+
+sealed class FakeScreenshotter : IScreenshotter
+{
+    public List<string> Shots { get; } = [];
+    public string? Capture(string pngPath)
+    {
+        File.WriteAllBytes(pngPath, [0x89, 0x50]);
+        Shots.Add(pngPath);
+        return null;
+    }
+}
+
+sealed class FakeOcr(string text) : IOcrEngine
+{
+    public string? Recognize(string imagePath, out string? error)
+    {
+        error = null;
+        return text;
+    }
+}
+
+sealed class FakeLilyProbe : ILilyProbe
+{
+    public (int, string) Check(string scorePath) => (0, "check ok");
+    public int NoteCount(string scorePath) => 16;
+}
+
+sealed class FakeKakiwariProbe : IKakiwariProbe
+{
+    public (int, string) Check(string deckPath) => (0, "all slides fit");
+    public int SlideCount(string deckPath) =>
+        File.ReadLines(deckPath).Count(l => l.StartsWith("slide "));
+}
+
+sealed class FakeSuonatoreProbe : ISuonatoreProbe
+{
+    private int _n;
+    public string? Bounce(string scorePath, string outWav, out string? error)
+    {
+        error = null;
+        // Minimal PCM WAV: 0.1s of a square-ish tone, pitch varies per bounce.
+        var samples = 2205;
+        using var fs = File.Create(outWav);
+        using var w = new BinaryWriter(fs);
+        w.Write("RIFF".ToCharArray()); w.Write(36 + samples * 2);
+        w.Write("WAVEfmt ".ToCharArray()); w.Write(16);
+        w.Write((short)1); w.Write((short)1); w.Write(22050);
+        w.Write(44100); w.Write((short)2); w.Write((short)16);
+        w.Write("data".ToCharArray()); w.Write(samples * 2);
+        var freq = 440 + (++_n) * 110;
+        for (var i = 0; i < samples; i++)
+            w.Write((short)(Math.Sin(2 * Math.PI * freq * i / 22050) * 16000));
+        return outWav;
+    }
+}
+
+sealed class OnePictureSampler : IClipSampler
+{
+    public string? Sample(string clipPath, string folder)
+    {
+        File.WriteAllBytes(Path.Combine(folder, "00001.png"), [0]);
+        return null;
+    }
+}

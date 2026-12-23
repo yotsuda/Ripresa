@@ -1,0 +1,41 @@
+# Lily# README loop: type text, the score engraves itself, it plays.
+# Shoot with: ripresa shoot samples/lily-readme.ripresa --out out --adapter lily
+film lily-readme
+  title "Lily#"
+  audience "people who write music as text"
+  promise "Write notes as text. Lily# engraves the score."
+  format readme-loop 16:9 30s silent max10MB
+  format social 9:16 23s silent
+  seed 42
+
+scene type-notes 7s
+  claim "Notes are plain text"
+  do vscode.open "demo-lily/melody.lys"
+  do edit "c'8 d e f g a b c"
+  show editor
+  caption "音符はテキスト"
+  expect check passes
+  camera wide then push editor
+
+scene engraved 8s
+  claim "The score engraves as you type"
+  show preview
+  caption "打つそばから楽譜に"
+  expect notes > 8
+  camera push preview
+
+scene mistake 7s
+  except social
+  claim "A mistake is named, not engraved"
+  do edit "c'9"
+  show diagnostics
+  caption "間違いは名指しされる"
+  expect diagnostic contains "duration"
+  camera hold diagnostics
+
+scene closing 8s
+  claim "LilyPond, a little better, in C#"
+  show title
+  caption "Lily#"
+  expect title visible
+  camera hold title

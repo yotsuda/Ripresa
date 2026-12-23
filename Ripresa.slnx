@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Ripresa.Core/Ripresa.Core.csproj" />
+  <Project Path="src/Ripresa.LanguageServer/Ripresa.LanguageServer.csproj" />
+  <Project Path="src/Ripresa.Cli/Ripresa.Cli.csproj" />
+  <Project Path="src/Ripresa.Mcp/Ripresa.Mcp.csproj" />
+  <Project Path="tests/Ripresa.Tests/Ripresa.Tests.csproj" />
+</Solution>

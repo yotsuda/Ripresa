@@ -1,0 +1,54 @@
+# Soro README loop, 30 seconds, silent.
+film soro-readme
+  title "Soro"
+  audience "CSVとログを扱う開発者"
+  promise "前回の調査手順を置くだけで、一次分析が終わる"
+  format readme-loop 16:9 30s silent max10MB
+  format social 9:16 18s silent
+  style calm dark
+  seed 42
+  freeze "2026-12-22T09:00:00"
+
+asset demo-workspace "demo/soro"
+
+scene open-log 5s
+  claim "大きなログを、そのまま開く"
+  do vscode.open "demo/logs/access.log"
+  show grid
+  caption "大きなログを、そのまま開く"
+  expect rows > 1000000
+  camera wide then push grid
+
+scene place-book 7s
+  claim "前回の調査手順を置くだけで、一次分析が終わる"
+  do copy "demo/investigation.soro" to "demo/logs/"
+  do vscode.open "demo/logs/investigation.soro"
+  show preview
+  caption "前回の .soro を置くだけ"
+  expect check passes
+  camera push preview
+
+scene edit-cell 6s
+  except social
+  claim "1セル直せば、影響範囲だけ再計算される"
+  do edit cell "amount" row 42 to "1200"
+  show preview
+  caption "直した所だけ、計算し直す"
+  expect recalculated < total
+  camera hold preview
+
+scene break-format 6s
+  except social
+  claim "形式が変わっていれば、黙って進まない"
+  do replace "demo/logs/access.log" with "demo/logs/access-v2.log"
+  show diagnostics
+  caption "形式が変われば、check が止める"
+  expect diagnostic contains "column"
+  camera push diagnostics
+
+scene closing 6s
+  claim "数値とログにも、Markdownのようなテキストを"
+  show title
+  caption "Numbers and logs, as text."
+  expect title visible
+  camera hold title

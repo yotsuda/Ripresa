@@ -1,0 +1,13 @@
+bin/
+obj/
+out/
+node_modules/
+*.vsix
+.vs/
+*.user
+ripresa-out/
+editors/vscode/server/
+# Copied from the root by tools/Package-And-Install.ps1
+editors/vscode/LICENSE
+editors/vscode/NOTICE
+editors/vscode/THIRD-PARTY-NOTICES.md

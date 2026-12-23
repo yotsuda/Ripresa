@@ -1,0 +1,42 @@
+# Suonatore README loop: the same phrase, through your own instruments.
+# Shoot with: ripresa shoot samples/suonatore-readme.ripresa --out out --adapter suonatore
+film suonatore-readme
+  title "Suonatore"
+  audience "Lily# users who own VST3 instruments"
+  promise "Your instruments play the score. An edit is heard at once."
+  format readme-loop 16:9 30s max10MB
+  seed 42
+
+scene soundfont 7s
+  claim "First, the sound font"
+  do vscode.open "demo-lily/melody.lys"
+  show preview
+  caption "まずはサウンドフォント"
+  play "demo-lily/melody.lys"
+  expect audio audible
+  camera wide then push preview
+
+scene violin 8s
+  claim "One word in the header, your violin"
+  do edit "sound \"HALion Sonic/Solo Violin\""
+  show preview
+  caption "ヘッダに一語、自分の楽器で"
+  play "demo-lily/melody.lys"
+  expect audio changed
+  camera push preview
+
+scene edit 7s
+  claim "An edit is heard at once"
+  do edit "g a b c"
+  show editor
+  caption "編集が即座に聞こえる"
+  play "demo-lily/melody.lys"
+  expect audio changed
+  camera hold editor
+
+scene closing 8s
+  claim "Suonatore: the player"
+  show title
+  caption "Suonatore"
+  expect title visible
+  camera hold title

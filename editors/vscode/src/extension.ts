@@ -1,0 +1,262 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
+import { Preview, PreviewMessage } from './preview';
+import { render } from './render';
+
+let client: LanguageClient | undefined;
+let started: Promise<void> | undefined;
+let serverFolder: string | undefined;
+let output: vscode.OutputChannel | undefined;
+let preview: Preview | undefined;
+
+export function activate(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.commands.registerCommand('ripresa.preview', () => openPreview(context)),
+    vscode.commands.registerCommand('ripresa.shoot', () => shoot()),
+    vscode.commands.registerCommand('ripresa.record', () => record()));
+
+  const server = serverPath(context);
+  if (server) {
+    serverFolder = path.dirname(server);
+    client = new LanguageClient(
+      'ripresa', 'Ripresa Language Server',
+      { command: server, transport: TransportKind.stdio },
+      { documentSelector: [{ scheme: 'file', language: 'ripresa' }, { scheme: 'untitled', language: 'ripresa' }] });
+    started = client.start();
+    started.catch(() => undefined); // the client reports it; the preview says it too
+  }
+}
+
+export function deactivate(): Thenable<void> | undefined {
+  return client?.stop();
+}
+
+/** The preview beside the editor, for the active .ripresa document. */
+function openPreview(context: vscode.ExtensionContext): void {
+  const document = vscode.window.activeTextEditor?.document;
+  if (document?.languageId !== 'ripresa') {
+    void vscode.window.showInformationMessage('Open a .ripresa file first.');
+    return;
+  }
+  if (preview) { preview.show(document); return; }
+  preview = new Preview(document, {
+    ask: async (text, file) => {
+      if (!client || !started) { throw new Error('The Ripresa language server was not found, so there is no preview.'); }
+      await started;
+      return client.sendRequest<PreviewMessage>('ripresa/preview', { text, path: file });
+    },
+    render: async (storyboard, folder, format) => {
+      const cli = cliPath(context);
+      if (!cli) { return 'the ripresa command was not found beside the language server.'; }
+      output ??= vscode.window.createOutputChannel('Ripresa');
+      output.appendLine(`render ${storyboard} -> ${folder}`);
+      return render({ cli, storyboard, output: folder, format }, text => output!.append(text));
+    },
+  }, () => { preview = undefined; });
+}
+
+/** The ripresa command: it ships beside the language server; in development, the repository's own build. */
+function cliPath(context: vscode.ExtensionContext): string | undefined {
+  const exe = process.platform === 'win32' ? 'Ripresa.Cli.exe' : 'Ripresa.Cli';
+  return [
+    ...(serverFolder ? [serverFolder] : []),
+    path.join(context.extensionPath, '..', '..', 'src', 'Ripresa.Cli', 'bin', 'Debug', 'net8.0'),
+  ].map(dir => path.join(dir, exe)).find(file => fs.existsSync(file));
+}
+
+/** The server to start: the one the setting names, else the one in the extension, else the repository's own build. */
+function serverPath(context: vscode.ExtensionContext): string | undefined {
+  const exe = process.platform === 'win32' ? 'Ripresa.LanguageServer.exe' : 'Ripresa.LanguageServer';
+  const configured = vscode.workspace.getConfiguration('ripresa').get<string>('languageServerPath');
+  if (configured && fs.existsSync(configured)) { return configured; }
+  const source = [
+    path.join(context.extensionPath, 'server'),
+    path.join(context.extensionPath, '..', '..', 'src', 'Ripresa.LanguageServer', 'bin', 'Debug', 'net8.0'),
+  ].find(dir => fs.existsSync(path.join(dir, exe)));
+  if (!source) { return undefined; }
+
+  // The next build or reinstall overwrites it, and a running file cannot be overwritten on Windows: it runs
+  // from a copy. Copies whose window is gone are cleared.
+  const shadowRoot = path.join(os.tmpdir(), 'ripresa-lsp-shadow');
+  const alive = (pid: number): boolean => {
+    try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
+  };
+  for (const old of fs.existsSync(shadowRoot) ? fs.readdirSync(shadowRoot) : []) {
+    const owner = Number(old.split('-')[0]);
+    if (Number.isInteger(owner) && owner > 0 && owner !== process.pid && alive(owner)) { continue; }
+    try { fs.rmSync(path.join(shadowRoot, old), { recursive: true, force: true }); } catch { /* still held: next time */ }
+  }
+  const shadow = path.join(shadowRoot, `${process.pid}-${Date.now()}`);
+  fs.cpSync(source, shadow, { recursive: true });
+  return path.join(shadow, exe);
+}
+
+// Primary capture inside VS Code: execute a plan.json produced by
+// `ripresa shoot --dry-run` (or a real shoot) against this window, so the
+// product under film is driven through the real editor. Every step is
+// appended to events.jsonl beside the plan. Screenshots are not taken here:
+// the VS Code API cannot capture its own window; that belongs to the
+// external recorder that consumes the same event log.
+interface PlanStep {
+  index: number; scene: string; kind: string; action: string;
+  text: string; strings: string[]; sceneStartSeconds: number;
+}
+
+// One line of events.jsonl, the same shape as `ripresa shoot` writes.
+function event(step: PlanStep, ok: boolean, message: string): string {
+  return JSON.stringify({
+    index: step.index, scene: step.scene, atSeconds: step.sceneStartSeconds,
+    kind: step.kind, action: step.action, text: step.text, ok, message,
+  });
+}
+
+async function shoot(): Promise<void> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false, filters: { 'Ripresa plan': ['json'] },
+    title: 'Select plan.json to shoot',
+  });
+  if (!picked?.length) { return; }
+  const planUri = picked[0];
+  const plan = JSON.parse(
+    Buffer.from(await vscode.workspace.fs.readFile(planUri)).toString('utf8')) as
+    { film: string; steps: PlanStep[] };
+  const base = vscode.Uri.joinPath(planUri, '..');
+  const events: string[] = [];
+  for (const step of plan.steps) {
+    let ok = true; let message = 'recorded';
+    try {
+      if (step.kind === 'do' && step.action === 'vscode.open' && step.strings[0]) {
+        const doc = await vscode.workspace.openTextDocument(
+          vscode.Uri.joinPath(base, step.strings[0]));
+        await vscode.window.showTextDocument(doc, { preview: false });
+        message = `opened ${step.strings[0]}`;
+      } else if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
+        await vscode.commands.executeCommand(step.strings[0]);
+        message = `ran command ${step.strings[0]}`;
+      } else if (step.kind === 'do' && (step.action === 'copy' || step.action === 'replace')
+                 && step.strings.length >= 2) {
+        const src = vscode.Uri.joinPath(base, step.action === 'copy' ? step.strings[0] : step.strings[1]);
+        let dst = vscode.Uri.joinPath(base, step.action === 'copy' ? step.strings[1] : step.strings[0]);
+        if (step.action === 'copy' && step.strings[1].endsWith('/')) {
+          dst = vscode.Uri.joinPath(dst, step.strings[0].split('/').pop() ?? '');
+        }
+        await vscode.workspace.fs.copy(src, dst, { overwrite: true });
+        message = `${step.action} done`;
+      } else if (step.kind === 'expect') {
+        // Expectations about the product (check passes, diagnostics) need the
+        // product's own API; until then the shoot stops rather than guessing.
+        ok = false; message = `expect '${step.text}' not observable from the editor API yet`;
+      } else if (step.kind === 'do') {
+        ok = false; message = `'${step.action}' needs its own adapter; not filmed`;
+      }
+    } catch (err) {
+      ok = false; message = err instanceof Error ? err.message : String(err);
+    }
+    events.push(event(step, ok, message));
+    if (!ok) { break; }
+  }
+  await vscode.workspace.fs.writeFile(
+    vscode.Uri.joinPath(base, 'events.jsonl'),
+    Buffer.from(events.join('\n') + '\n', 'utf8'));
+  void vscode.window.showInformationMessage(
+    `Ripresa shoot: ${events.length} of ${plan.steps.length} steps; see events.jsonl`);
+}
+// Recording replay: at each scene boundary write a marker and wait for the
+// external recorder's ack, so it can photograph the scene while it is on
+// screen: markers/<scene>.ready -> frames/<scene>.png -> markers/<scene>.ack;
+// markers/done or markers/failed at the end. File actions and expects go to
+// the recorder, whose adapter can observe the product:
+// markers/step-<n>.request -> markers/step-<n>.result. A step it cannot do or
+// observe stops the replay. See Record.cs in the core.
+async function record(): Promise<void> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false, filters: { 'Ripresa plan': ['json'] },
+    title: 'Select plan.json in the record output directory',
+  });
+  if (!picked?.length) { return; }
+  const planUri = picked[0];
+  const plan = JSON.parse(
+    Buffer.from(await vscode.workspace.fs.readFile(planUri)).toString('utf8')) as
+    { film: string; workspace?: string; steps: PlanStep[] };
+  if (!plan.workspace) {
+    void vscode.window.showErrorMessage(
+      'This plan.json names no sandbox. Pick the one that ripresa record wrote.');
+    return;
+  }
+  const workspace = vscode.Uri.file(plan.workspace);
+  const base = vscode.Uri.joinPath(planUri, '..');
+  const markers = vscode.Uri.joinPath(base, 'markers');
+  await vscode.workspace.fs.createDirectory(markers);
+  const events: string[] = [];
+
+  const mark = (name: string, text: string): Thenable<void> =>
+    vscode.workspace.fs.writeFile(vscode.Uri.joinPath(markers, name), Buffer.from(text));
+  const waitFor = async (uri: vscode.Uri, seconds: number, what: string): Promise<void> => {
+    for (let i = 0; i < seconds * 10; i++) {
+      try { await vscode.workspace.fs.stat(uri); return; }
+      catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    throw new Error(what);
+  };
+  const askRecorder = async (index: number): Promise<{ ok: boolean; message: string }> => {
+    await mark(`step-${index}.request`, 'request');
+    const result = vscode.Uri.joinPath(markers, `step-${index}.result`);
+    // Read, not only looked for: a file just put there can still be held for a moment (by a virus scanner, say).
+    for (let i = 0; i < 3000; i++) {
+      try { return JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(result)).toString('utf8')); }
+      catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    throw new Error(`the recorder did not answer step ${index}`);
+  };
+  const finishScene = async (scene: string): Promise<void> => {
+    await new Promise(r => setTimeout(r, 500)); // let the window finish drawing
+    await mark(`${scene}.ready`, 'ready');
+    await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 60,
+      `recorder did not ack scene '${scene}'`);
+  };
+
+  let currentScene = '';
+  let failure: string | undefined;
+  try {
+    for (const step of plan.steps) {
+      if (currentScene && step.scene !== currentScene) {
+        await finishScene(currentScene);
+      }
+      currentScene = step.scene;
+      let ok = true; let message = 'recorded';
+      try {
+        if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
+          await vscode.commands.executeCommand(step.strings[0]);
+          message = `ran command ${step.strings[0]}`;
+        } else if (step.kind === 'do' || step.kind === 'expect') {
+          ({ ok, message } = await askRecorder(step.index));
+          if (ok && step.action === 'vscode.open') {
+            const doc = await vscode.workspace.openTextDocument(
+              vscode.Uri.joinPath(workspace, step.strings[0]));
+            await vscode.window.showTextDocument(doc, { preview: false });
+          }
+        }
+      } catch (err) {
+        ok = false; message = err instanceof Error ? err.message : String(err);
+      }
+      events.push(event(step, ok, message));
+      if (!ok) { throw new Error(message); }
+    }
+    if (currentScene) { await finishScene(currentScene); }
+  } catch (err) {
+    failure = err instanceof Error ? err.message : String(err);
+  }
+  // The log first: the recorder ends as soon as it sees done or failed.
+  await vscode.workspace.fs.writeFile(
+    vscode.Uri.joinPath(base, 'events.jsonl'), Buffer.from(events.join('\n') + '\n'));
+  if (failure === undefined) {
+    await mark('done', 'done');
+    void vscode.window.showInformationMessage('Ripresa record: done.');
+  } else {
+    await mark('failed', failure);
+    void vscode.window.showErrorMessage(`Ripresa record stopped: ${failure}`);
+  }
+}
