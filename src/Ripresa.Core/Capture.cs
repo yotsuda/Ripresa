@@ -22,12 +22,14 @@ public sealed record CapturePlan(string Film, IReadOnlyList<CaptureStep> Steps)
         : Steps.Max(s => s.SceneStartSeconds + s.SceneSeconds);
 
     // workspace: the sandbox the steps' paths are relative to, for an editor
-    // that replays the plan.
-    public string ToJson(string? workspace = null) => JsonSerializer.Serialize(new
+    // that replays the plan. filming: the scenes to film, when it is not all of
+    // them; what is done in the others is done quickly, without the camera.
+    public string ToJson(string? workspace = null, IReadOnlyList<string>? filming = null) => JsonSerializer.Serialize(new
     {
         film = Film,
         totalSeconds = TotalSeconds,
         workspace,
+        filming,
         steps = Steps.Select(s => new
         {
             index = s.Index, scene = s.Scene,

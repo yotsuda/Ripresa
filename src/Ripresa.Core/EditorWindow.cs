@@ -85,6 +85,13 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         throw new InvalidOperationException("VS Code opened no window");
     }
 
+    // What is seen in the window besides the storyboard's files: the editor and the
+    // extensions, by what is in them. Ripresa's own is not seen.
+    public static string Fingerprint(string codeCommand, IEnumerable<string> extensions) =>
+        string.Join("\n", extensions.Select(FindExtension).Where(e => e.Id != "yotsuda.ripresa").Select(e => e.Id + " " +
+                (Directory.Exists(e.Folder) ? Takes.HashFolder(e.Folder) : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(e.Folder)))))
+            .Prepend("editor " + FileVersionInfo.GetVersionInfo(CodeExecutable(codeCommand)).FileVersion));
+
     private static void Install(string source, string target)
     {
         if (Directory.Exists(source)) { Sandbox.CopyTree(source, target); return; }

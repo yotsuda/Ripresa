@@ -425,16 +425,17 @@ static bool RunFfmpeg(string arguments, out bool found)
 
 static int Record(string[] args)
 {
-    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>] [--launch] [--extension <id, .vsix or folder>]..."); return 2; }
+    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>] [--launch] [--extension <id, .vsix or folder>]... [--all]"); return 2; }
     var file = args[0];
     string? outDir = null, codePath = "code";
     string adapterName = "filesystem", soroCli = "soro", lyscCli = "lysc", kakiwariCli = "kakiwari";
-    var launched = false;
+    var (launched, all) = (false, false);
     var extensions = new List<string>();
     for (var i = 1; i < args.Length; i++)
     {
         if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
         else if (args[i] == "--launch") launched = true;
+        else if (args[i] == "--all") all = true;
         else if (args[i] == "--extension" && i + 1 < args.Length) { extensions.Add(args[++i]); launched = true; }
         else if (args[i] == "--code" && i + 1 < args.Length) codePath = args[++i];
         else if (args[i] == "--adapter" && i + 1 < args.Length) adapterName = args[++i];
@@ -458,9 +459,17 @@ static int Record(string[] args)
 
     // Prepare the isolated profile and tell the shooter exactly what runs.
     var profileDir = Path.Combine(outDir, "profile");
+    // Every take begins with the same window: what the last one left (its layout, that
+    // messages are off, which is switched and not set) would be seen in this one.
+    if (launched && Directory.Exists(profileDir))
+        try { Directory.Delete(profileDir, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"the window of an earlier recording is still open, or its files are in use: {ex.Message}");
+            return 1;
+        }
     Directory.CreateDirectory(Path.Combine(profileDir, "user-data", "User"));
-    File.WriteAllText(Path.Combine(profileDir, "user-data", "User", "settings.json"),
-        """
+    const string settings = """
         {
           "workbench.colorTheme": "Default Dark Modern",
           "workbench.colorCustomizations": { "editor.inactiveSelectionBackground": "#264f78" },
@@ -470,7 +479,8 @@ static int Record(string[] args)
           "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
           "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"
         }
-        """);
+        """;
+    File.WriteAllText(Path.Combine(profileDir, "user-data", "User", "settings.json"), settings);
     if (!launched)
     {
         Console.WriteLine("isolated editor profile -> " + profileDir);
@@ -493,8 +503,15 @@ static int Record(string[] args)
         var film = new FilmedEditor(() => EditorWindow.Open(codePath, profileDir, sandbox, Path.Combine(outDir!, "plan.json"), extensions));
         try
         {
+            // Everything that is seen but not written in the storyboard. The storyboard itself is
+            // left out, or no change of it would leave a scene as it was.
+            var storyboard = Path.GetFullPath(file);
+            var setting = string.Join("\n", "1", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions),
+                Takes.HashFolder(storyboardDir, f => string.Equals(f, storyboard, StringComparison.OrdinalIgnoreCase)
+                    || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
+                    || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
             return Recorder.Run(board, storyboardDir, outDir!, film, env,
-                TimeSpan.FromMinutes(10), adapter, sandbox, film, film.Open);
+                TimeSpan.FromMinutes(10), adapter, sandbox, film, film.Open, setting, all, Console.WriteLine);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PlatformNotSupportedException or IOException)
         { return (false, ex.Message); }

@@ -271,6 +271,44 @@ Assert(Recorder.LaunchCommand("code", "/tmp/p", "/tmp/w").Contains("--user-data-
 Directory.Delete(recordTmp, recursive: true);
 
 
+// Takes: only scenes whose picture is made from something else are filmed again.
+var takeTmp = Directory.CreateTempSubdirectory("ripresa-take-").FullName;
+const string takeText = "scene a 3s\n  do open \"a.log\"\n  caption \"one\"\n  expect rows > 1\nscene b 3s\n  do vscode.command \"x\"\nscene c 3s\n  do vscode.command \"y\"\n";
+(bool Ok, string Message, IReadOnlyList<string> Shots) TakeAll(string text, string setting = "s", string? failAt = null, bool all = false)
+{
+    var board = Model.Build(Parser.Parse(text));
+    var shots = new FakeScreenshotter();
+    void Editor()
+    {
+        using var written = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(takeTmp, "plan.json")));
+        var filming = written.RootElement.GetProperty("filming") is { ValueKind: System.Text.Json.JsonValueKind.Array } some
+            ? some.EnumerateArray().Select(s => s.GetString()!).ToList() : board.Scenes.Select(s => s.Name).ToList();
+        Task.Run(() =>
+        {
+            foreach (var scene in filming.TakeWhile(s => s != failAt))
+            {
+                File.WriteAllText(Path.Combine(takeTmp, "markers", scene + ".ready"), "ready");
+                while (!File.Exists(Path.Combine(takeTmp, "markers", scene + ".ack"))) Thread.Sleep(20);
+            }
+            File.WriteAllText(Path.Combine(takeTmp, "events.jsonl"), new CaptureRun([.. CapturePlanner.Compile(board).Steps.Where(s => filming.Contains(s.Scene))
+                .Select(s => new CaptureEvent(s.Index, s.Scene, s.SceneStartSeconds, s.Kind.ToString().ToLowerInvariant(), s.Action, s.Text, s.Scene != failAt, "seen " + s.Text))], true).ToJsonLines());
+            File.WriteAllText(Path.Combine(takeTmp, "markers", failAt is null ? "done" : "failed"), "x");
+        });
+    }
+    var (ok, message) = Recorder.Run(board, ".", takeTmp, shots, new RecordEnvironment("windows", "x", 1, 1, null), TimeSpan.FromSeconds(30),
+        planWritten: Editor, setting: setting, all: all);
+    return (ok, message, [.. shots.Shots.Select(s => Path.GetFileNameWithoutExtension(s))]);
+}
+Assert(TakeAll(takeText, failAt: "c") is { Ok: false, Shots: ["a", "b"] } && TakeAll(takeText) is { Ok: true, Shots: ["c"] }, "after a failure only what is missing is filmed");
+Assert(TakeAll(takeText.Replace("one", "two")) is { Ok: true, Shots: [] } && File.ReadAllText(Path.Combine(takeTmp, "events.jsonl")).Contains("two"), "a new caption films nothing");
+Assert(TakeAll(takeText.Replace("a 3s", "a 4s")) is { Ok: true, Shots: ["a"] }, "a longer scene is filmed again, and those after it are not");
+var takeLog = Freshness.ReadEvents(File.ReadAllText(Path.Combine(takeTmp, "events.jsonl")));
+Assert(takeLog.Count == 5 && takeLog[2].Message == "seen rows > 1" && takeLog[4].AtSeconds == 7, "the log is of the whole film");
+Assert(TakeAll(takeText.Replace("a 3s", "a 4s").Replace("\"x\"", "\"z\"")) is { Ok: true, Shots: ["b", "c"] }, "what is done in a scene counts for those after it");
+Assert(TakeAll(takeText, "other").Shots.Count == 3 && TakeAll(takeText, "other", all: true).Shots.Count == 3, "another product films all, and so does --all");
+Directory.Delete(takeTmp, recursive: true);
+
+
 var typingBoard = Model.Build(Parser.Parse(
     "film demo\n  title \"Demo\"\n  promise \"p\"\n  format loop 16:9 4s silent\n" +
     "scene edit 4s\n  claim \"x\"\n  do edit \"col 合計 = 数量 * 単価\"\n  show grid\n  caption \"x\"\n  expect title visible\n"));

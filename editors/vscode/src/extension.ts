@@ -198,7 +198,7 @@ async function film(planUri: vscode.Uri): Promise<void> {
 async function replay(planUri: vscode.Uri): Promise<void> {
   const plan = JSON.parse(
     Buffer.from(await vscode.workspace.fs.readFile(planUri)).toString('utf8')) as
-    { film: string; workspace?: string; steps: PlanStep[] };
+    { film: string; workspace?: string; filming?: string[] | null; steps: PlanStep[] };
   if (!plan.workspace) {
     void vscode.window.showErrorMessage(
       'This plan.json names no sandbox. Pick the one that ripresa record wrote.');
@@ -249,17 +249,48 @@ async function replay(planUri: vscode.Uri): Promise<void> {
       `recorder did not ack scene '${scene}'`);
   };
 
+  // Scenes filmed before and still good are gone through quickly, for what they leave behind; after the last one to
+  // film there is nothing to do.
+  const quick = (scene: string): boolean => !!plan.filming && !plan.filming.includes(scene);
+  const steps = plan.steps.slice(0, plan.steps.reduce((end, s, i) => quick(s.scene) ? end : i + 1, 0));
+  const doQuickly = async (step: PlanStep): Promise<{ ok: boolean; message: string }> => {
+    let done = { ok: true, message: 'done quickly' };
+    if (step.kind !== 'do' || step.gesture?.action === 'point') { return done; }
+    if (step.gesture?.action === 'click' || step.gesture?.action === 'choose') {
+      done = await askRecorder(step.index);
+      if (done.ok) { await until(Date.now() + 800); await hand.save(); }
+    } else if (step.gesture) {
+      await hand.perform(step.gesture);
+      await hand.save();
+    } else if (step.action === 'vscode.command' && step.strings[0]) {
+      await vscode.commands.executeCommand(step.strings[0], ...hand.arguments(step.strings.slice(1)));
+      await until(Date.now() + 1000);
+    } else { done = await askAndOpen(step); }
+    return done;
+  };
+  const askAndOpen = async (step: PlanStep): Promise<{ ok: boolean; message: string }> => {
+    const answer = await askRecorder(step.index);
+    if (answer.ok && step.action === 'vscode.open') {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(workspace, step.strings[0]));
+      await vscode.window.showTextDocument(doc, { preview: false });
+      hand.opened(doc);
+    }
+    return answer;
+  };
+
   let currentScene = '', currentSeconds = 0;
   let failure: string | undefined;
   try {
-    for (const step of plan.steps) {
-      if (currentScene && step.scene !== currentScene) {
+    for (const step of steps) {
+      if (currentScene && step.scene !== currentScene && !quick(currentScene)) {
         await finishScene(currentScene, currentSeconds);
       }
       currentScene = step.scene; currentSeconds = step.sceneSeconds;
       let ok = true; let message = 'recorded';
       try {
-        if (step.gesture) {
+        if (quick(step.scene)) {
+          ({ ok, message } = await doQuickly(step));
+        } else if (step.gesture) {
           // The camera starts with the first gesture: what comes before it only sets the scene.
           if (began === undefined) { await roll(step.scene); }
           if (step.gesture.action === 'click' || step.gesture.action === 'choose') {
@@ -286,18 +317,12 @@ async function replay(planUri: vscode.Uri): Promise<void> {
           // No command says when what it opened is drawn; for a filmed scene the camera waits for that as well.
           if (began === undefined) { await until(Date.now() + 3000); }
         } else if (step.kind === 'do' || step.kind === 'expect') {
-          ({ ok, message } = await askRecorder(step.index));
-          if (ok && step.action === 'vscode.open') {
-            const doc = await vscode.workspace.openTextDocument(
-              vscode.Uri.joinPath(workspace, step.strings[0]));
-            await vscode.window.showTextDocument(doc, { preview: false });
-            hand.opened(doc);
-          }
+          ({ ok, message } = await askAndOpen(step));
         }
       } catch (err) {
         ok = false; message = err instanceof Error ? err.message : String(err);
       }
-      events.push(event(step, ok, message));
+      if (!quick(step.scene) || !ok) { events.push(event(step, ok, message)); }
       if (!ok) { throw new Error(message); }
     }
     if (currentScene) { await finishScene(currentScene, currentSeconds); }

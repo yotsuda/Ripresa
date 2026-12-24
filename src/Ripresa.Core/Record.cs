@@ -99,24 +99,38 @@ public static class Recorder
     //   frames/<scene>.times.json  extension: when each gesture really happened
     //   frames/<scene>.marks.json  where what is pointed at was, and when
     //   frames/<scene>.clicks.json where the mouse was pressed, and when
-    //   events.jsonl            written by the extension
+    //   frames/<scene>.take.json   what they were made from (Takes.cs)
+    //   events.jsonl            written by the extension; here again when only some
+    //                           scenes were filmed
     //   environment.json        written here
     public static (bool Ok, string Message) Run(
         Storyboard board, string storyboardDir, string outDir,
         IScreenshotter screenshotter, RecordEnvironment environment,
         TimeSpan? timeout = null, ICaptureAdapter? adapter = null, string? workspace = null,
-        IClipCamera? camera = null, Action? planWritten = null)
+        IClipCamera? camera = null, Action? planWritten = null,
+        string? setting = null, bool all = false, Action<string>? say = null)
     {
         var plan = CapturePlanner.Compile(board);
         var markers = Path.Combine(outDir, "markers");
         var frames = Path.Combine(outDir, "frames");
+        var sceneNames = board.Scenes.Select(s => s.Name).ToList();
+        // Without a setting nobody can tell whether an earlier take still holds.
+        var takes = setting is null ? null : new Takes(frames, plan, setting);
+        var toFilm = sceneNames.Where(s => all || takes?.Holds(s) != true).ToList();
+        var log = Path.Combine(outDir, "events.jsonl");
         // Markers of an earlier recording would end this one at once. They go before
         // anything of this one is there, so none of the editor's new marks goes with them.
         if (Directory.Exists(markers))
             foreach (var old in Directory.GetFiles(markers)) File.Delete(old);
         Directory.CreateDirectory(markers);
         Directory.CreateDirectory(frames);
-        File.WriteAllText(Path.Combine(outDir, "plan.json"), plan.ToJson(workspace));
+        File.WriteAllText(Path.Combine(outDir, "plan.json"), plan.ToJson(workspace, toFilm.Count == sceneNames.Count ? null : toFilm));
+        if (toFilm.Count == 0)
+        {
+            File.WriteAllText(log, takes!.Log());
+            return (true, "Every scene is filmed as the storyboard has it; nothing to film.");
+        }
+        if (toFilm.Count < sceneNames.Count) say?.Invoke("filming again: " + string.Join(", ", toFilm));
         void WriteEnvironment() => File.WriteAllText(Path.Combine(outDir, "environment.json"),
             JsonSerializer.Serialize(environment,
                 new JsonSerializerOptions { WriteIndented = true }));
@@ -124,7 +138,6 @@ public static class Recorder
         planWritten?.Invoke();
 
         string? filming = null;
-        var sceneNames = board.Scenes.Select(s => s.Name).ToList();
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromMinutes(5));
         var photographed = new HashSet<string>();
         var answered = new HashSet<int>();
@@ -139,7 +152,10 @@ public static class Recorder
         {
             if (camera is null) return new(false, "only ripresa record --launch can use the window");
             var looking = System.Diagnostics.Stopwatch.StartNew();
+            var filmed = toFilm.Contains(step.Scene);
             var (place, problem) = camera.Find(step.Gesture!);
+            // Without the camera nothing waits for what the product still has to draw.
+            while (!filmed && place is null && looking.Elapsed < TimeSpan.FromSeconds(15)) (place, problem) = camera.Find(step.Gesture!);
             if (place is null) return new(false, problem!);
             // The request says when: a little later than planned if the editor was busy.
             var from = double.TryParse(File.ReadAllText(Path.Combine(markers, $"step-{step.Index}.request")),
@@ -148,20 +164,33 @@ public static class Recorder
             if (step.Gesture!.Action != "point")
             {
                 if (camera.Use(step.Gesture, place) is { } refused) return new(false, refused);
-                // The arrow of a list is at its right end.
-                clicks.Add(new(from, place.X + place.W * (step.Gesture.Action == "choose" ? 0.85 : 0.5), place.Y + place.H / 2));
-                File.WriteAllText(Click.FileOf(frames, step.Scene), JsonSerializer.Serialize(clicks));
+                if (filmed)
+                {
+                    // The arrow of a list is at its right end.
+                    clicks.Add(new(from, place.X + place.W * (step.Gesture.Action == "choose" ? 0.85 : 0.5), place.Y + place.H / 2));
+                    File.WriteAllText(Click.FileOf(frames, step.Scene), JsonSerializer.Serialize(clicks));
+                }
                 return new(true, step.Gesture.Action == "choose" ? $"chose \"{step.Gesture.Text}\"" : $"clicked \"{step.Gesture.Text}\"");
             }
             marks.Add(new(from, from + step.Beats![1] - step.Beats[0], place));
             File.WriteAllText(Mark.FileOf(frames, step.Scene), JsonSerializer.Serialize(marks));
             return new(true, $"pointed at \"{step.Gesture.Text}\"");
         }
+        // What was filmed well stays, also when a later scene went wrong.
+        void KeepTakes()
+        {
+            if (takes is null || !File.Exists(log)) return;
+            var events = Freshness.ReadEvents(File.ReadAllText(log));
+            foreach (var scene in photographed) takes.Keep(scene, events);
+        }
         while (DateTime.UtcNow < deadline)
         {
             var failed = Path.Combine(markers, "failed");
             if (File.Exists(failed))
+            {
+                KeepTakes();
                 return (false, "Replay stopped in the editor: " + File.ReadAllText(failed).Trim());
+            }
             // The editor cannot observe the product; the adapter can. It works on
             // the sandbox the editor has open, so both see the same files.
             foreach (var step in plan.Steps)
@@ -179,7 +208,7 @@ public static class Recorder
                     new { ok = result.Ok, message = result.Message }));
                 File.Move(answer + ".tmp", answer, overwrite: true);
             }
-            foreach (var scene in sceneNames)
+            foreach (var scene in toFilm)
             {
                 if (photographed.Contains(scene)) continue;
                 var clip = Path.Combine(frames, scene + ".mp4");
@@ -187,6 +216,7 @@ public static class Recorder
                 {
                     if (camera is null)
                         return (false, $"Scene '{scene}' has gestures to film; only ripresa record --launch can.");
+                    takes?.Forget(scene);
                     if (camera.Start(clip) is { } dark) return (false, dark);
                     filming = scene;
                     marks.Clear();
@@ -196,6 +226,7 @@ public static class Recorder
                 }
                 if (!File.Exists(Path.Combine(markers, scene + ".ready"))) continue;
                 var png = Path.Combine(frames, scene + ".png");
+                takes?.Forget(scene);
                 var error = screenshotter.Capture(png);
                 if (error is not null) return (false, error);
                 if (filming == scene)
@@ -220,7 +251,9 @@ public static class Recorder
             }
             if (File.Exists(Path.Combine(markers, "done")))
             {
-                var missing = sceneNames.Where(s => !photographed.Contains(s)).ToList();
+                var missing = toFilm.Where(s => !photographed.Contains(s)).ToList();
+                KeepTakes();
+                if (missing.Count == 0 && toFilm.Count < sceneNames.Count) File.WriteAllText(log, takes!.Log());
                 return missing.Count == 0
                     ? (true, $"Recorded {photographed.Count} scene(s) -> {frames}")
                     : (false, "Replay finished but no screenshot for: " + string.Join(", ", missing));

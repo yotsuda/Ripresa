@@ -28,11 +28,12 @@ export class Hand {
   /** The file opened last: the gestures are done in it. */
   opened(document: vscode.TextDocument): void { this.document = document; }
 
-  async perform(gesture: Gesture, startMs: number): Promise<string> {
+  /** Without a start nobody is watching: it is done at once, and no times are kept. */
+  async perform(gesture: Gesture, startMs?: number): Promise<string> {
     const editor = await this.editor();
     const done: number[] = [];
-    this.times.push(done);
-    const inTime = async (beat: number) => { done.push(await notTooLate(startMs, beat)); };
+    if (startMs !== undefined) { this.times.push(done); }
+    const inTime = async (beat: number) => { if (startMs !== undefined) { done.push(await notTooLate(startMs, beat)); } };
     if (gesture.action === 'select' || gesture.action === 'go') {
       const place = this.place(editor.document, gesture);
       await inTime(gesture.beats[0]);
@@ -47,7 +48,7 @@ export class Hand {
         // An editor that takes longer for a character than the next one waits is given all that are due by now.
         const first = i;
         await inTime(gesture.beats[i++]);
-        while (i < characters.length && startMs + gesture.beats[i] * 1000 <= Date.now()) { await inTime(gesture.beats[i++]); }
+        while (i < characters.length && (startMs ?? 0) + gesture.beats[i] * 1000 <= Date.now()) { await inTime(gesture.beats[i++]); }
         await vscode.commands.executeCommand('type', { text: characters.slice(first, i).join('') });
       }
     } else {
