@@ -425,6 +425,15 @@ var slots = GestureTiming.Schedule(timed, 14);
 Assert(slots[2][0] - slots[1][^1] >= Awaited.Seen && slots[2][^1] <= 14 - Awaited.Seen - Awaited.Read, "the scene leaves time for what is waited for");
 Assert(Awaited.Of("wait for \"ready\" in editor") is { Text: "ready", Target: "editor" } && Awaited.Of("wait \"ready\"") is null
     && Has("film demo\nscene open 4s\n  do wait \"ready\"\n  show title\n", "ripresa190"), "wait for a text");
+var inConsoles = "film demo\n  title \"t\"\nscene a 14s\n  claim \"c\"\n  show terminal\n  do console.open \"AI\" \"cmd.exe\"\n  do go to console \"AI\"\n  do press \"enter\"\n  do wait for console \"Shell\"\n  do wait for \"x\" in console \"Shell\"\n";
+Assert(ConsoleStage.Names(Model.Build(Parser.Parse(inConsoles))) is ["AI", "Shell"] && !Has(inConsoles, "ripresa193") && !Has(inConsoles, "ripresa190"), "a storyboard's consoles are the opened and the awaited ones");
+Assert(Has(inConsoles + "  do go to console \"Other\"\n", "ripresa193") && Has(inConsoles + "  do wait for \"x\" in console \"Other\"\n", "ripresa193"), "a console nobody opens errors");
+Assert(Awaited.Of("wait for console \"S\"") is { Target: "console", Text: "S", Console: null } && Awaited.Of("wait for \"x\" in console \"S\"") is { Target: null, Text: "x", Console: "S" }
+    && Awaited.Of("wait for console \"S\" in editor") is null, "wait for a console, and for a text in one");
+var stands = ConsoleStage.Layout(1484, 1666, 2);
+Assert(stands.Slots.Count == 2 && Math.Abs(stands.Width / (double)stands.Height - 16 / 9.0) < 0.01 && stands.Slots[0].X > 0
+    && stands.Slots[1].X > stands.Slots[0].X + 1484 && stands.Slots[1].X + 1484 < stands.Width && stands.Slots[0].Y + 1666 < stands.Height, "the consoles stand side by side in a 16:9 picture");
+Assert(ConsoleHand.Knows("enter") && ConsoleHand.Knows("ctrl+c") && !ConsoleHand.Knows("ctrl+shift+up"), "keys a console takes");
 Assert(Has("film demo\nscene open 4s\n  play\n  show title\n", "ripresa156"), "play without a file errors");
 Assert(new Music("a.mp3", 0, 30).Plays(100) == 4 && new Music("a.mp3", 0, 98).Plays(100) == 1
     && new Music("a.mp3", 0, 300).Plays(100) == 1, "music begins again when it ends, but not for the last seconds");

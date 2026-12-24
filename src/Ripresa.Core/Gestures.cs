@@ -5,9 +5,9 @@ namespace Ripresa.Core;
 
 // What a hand does in the editor while the camera runs:
 //   select "text" | select line "text" | go after "text" | go before "text"
-//   go to terminal "name"
+//   go to terminal "name" | go to console "name"
 //   type "text"   | press "ctrl+shift+up" [4 times]
-//   point at [column] "text" [in preview | in editor]
+//   point at [column] "text" [in preview | in editor | in console "name"]
 //   click "text" [beside "text"] [in preview | in editor]
 //   right-click "text" [beside "text"] [in preview | in editor]
 //   choose "text" from "what the list shows" [in preview | in editor]
@@ -21,6 +21,8 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     public double Pause { get; init; }
     // Of a scene's last one: what it brings about is waited for, and then read.
     public double After { get; init; }
+    // The console window it is meant for, when it says one.
+    public string? Console { get; init; }
 
     public static List<Gesture> In(Scene scene)
     {
@@ -36,10 +38,10 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
         new HashSet<string> { "select", "go", "type", "press", "point", "click", "right-click", "choose" };
 
     private static readonly Regex Form = new(
-        """^(?:(select)(?: (line))?|(go) (after|before|to terminal)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
+        """^(?:(select)(?: (line))?|(go) (after|before|to terminal|to console)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
 
     private static readonly Regex Pointing = new(
-        """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
+        """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (?:(preview|editor)|console ("(?:[^"\\]|\\.)*")))?$""");
 
     private const string Quoted = "\"((?:[^\"\\\\]|\\\\.)*)\"";
     private static readonly Regex Using = new($"^(?:(right-)?click {Quoted}(?: beside {Quoted})?|choose {Quoted} from {Quoted})(?: in (preview|editor))?$");
@@ -55,7 +57,8 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
         var words = clause.RestText.Trim();
         if (Pointing.Match(words) is { Success: true } p)
             return Clause.Unquote(p.Groups[2].Value) is { Length: > 0 } thing
-                ? new("point", p.Groups[3].Success ? p.Groups[3].Value : null, thing, 1, p.Groups[1].Success) : null;
+                ? new("point", p.Groups[3].Success ? p.Groups[3].Value : null, thing, 1, p.Groups[1].Success)
+                    { Console = p.Groups[4].Success ? Clause.Unquote(p.Groups[4].Value) : null } : null;
         if (Using.Match(words) is { Success: true } u)
         {
             string? Said(int i) => u.Groups[i + 1].Success ? Clause.Unquote($"\"{u.Groups[i + 1].Value}\"") : null;
@@ -82,8 +85,9 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     }));
 }
 
-// `do wait for "text" [in preview | in editor]`: nothing goes on until the window
-// shows it. Written before a scene's first gesture it is not in the film. After one, the
+// `do wait for "text" [in preview | in editor | in console "name"]`: nothing goes on
+// until the window shows it. `do wait for console "name"`: until a program of the film
+// has opened a console window, which has that name from then on. Written before a scene's first gesture it is not in the film. After one, the
 // film shows how the waiting begins and how it ends, and what is between is cut out.
 public static class Awaited
 {
@@ -93,9 +97,11 @@ public static class Awaited
     public const double Seen = 3;                // seconds of the film a wait takes at most (extension.ts too)
 
     public static Gesture? Of(string rest) =>
-        Regex.Match(rest.Trim(), """^wait for ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""") is { Success: true } m
-        && Clause.Unquote(m.Groups[1].Value) is { Length: > 0 } text
-            ? new("wait", m.Groups[2].Success ? m.Groups[2].Value : null, text, 1) : null;
+        Regex.Match(rest.Trim(), """^wait for (console )?("(?:[^"\\]|\\.)*")(?: in (?:(preview|editor)|console ("(?:[^"\\]|\\.)*")))?$""") is { Success: true } m
+        && !(m.Groups[1].Success && (m.Groups[3].Success || m.Groups[4].Success))
+        && Clause.Unquote(m.Groups[2].Value) is { Length: > 0 } text
+            ? new("wait", m.Groups[1].Success ? "console" : m.Groups[3].Success ? m.Groups[3].Value : null, text, 1)
+                { Console = m.Groups[4].Success ? Clause.Unquote(m.Groups[4].Value) : null } : null;
 }
 
 // When each gesture of a scene happens, in seconds from the scene's start. The

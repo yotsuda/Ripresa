@@ -180,7 +180,7 @@ public static class Recorder
                     // A window at hard work may not answer at once.
                     try { (there, missing) = camera.Find(awaited); }
                     catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or System.Net.WebSockets.WebSocketException) { (there, missing) = (null, "the window did not answer: " + ex.Message); }
-                    if (there is not null) return new(true, FormattableString.Invariant($"\"{awaited.Text}\" was there after {looking.Elapsed.TotalSeconds:0} s"));
+                    if (there is not null) return new(true, FormattableString.Invariant($"{(awaited.Target == "console" ? "console " : "")}\"{awaited.Text}\" was there after {looking.Elapsed.TotalSeconds:0} s"));
                     if (looking.Elapsed > (rolling ? Awaited.LongestFilmed : Awaited.Longest)) return new(false, missing!);
                     Thread.Sleep(500);
                 }

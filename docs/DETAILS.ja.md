@@ -96,6 +96,12 @@ Ripresa（リプレーザ）はイタリア語で「撮影」「再開・撮り�
   待ち時間を切ったことは、字幕などで見る人に伝えること。
 - ターミナル: `do terminal.open "名前" "プログラム" "引数" …` で開き (2つ目からは横に並ぶ)、
   `do go to terminal "名前"` の後の `type` と `press` はそこへ届く。
+- コンソールの窓 (Windows): `do console.open "名前" "プログラム" "引数" …` のある台本は、VS Code を使わず、
+  本物のコンソールの窓で撮る (`ripresa record <file> --out <dir>`。`--extension` は要らない)。
+  プログラムが自分で開く窓は `do wait for console "名前"` で待ち、その名前を付ける。
+  `do go to console "名前"` の後の `type` と `press` はそこへ届く。文字を待つ・指すときは
+  `in console "名前"` と書ける。窓は 1 つずつ別々に録り、動画では開いた順に並べる (2 つまで)。
+  窓は前に出さず、ほかの窓が重なっていても映らない。大きさと字体は Ripresa が決める。
   例は samples/pwsh-story (Claude Code と PowerShell.MCP)。
 - 見せ方: `camera follow` は、書いている行・指した所・押した所へ寄り、しばらく何も
   なければ窓全体へ戻る (`CameraMove.cs`)。寄っても字がぼけないよう、窓は画面より

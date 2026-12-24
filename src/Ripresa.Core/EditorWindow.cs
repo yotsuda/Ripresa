@@ -168,23 +168,9 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         // came at and is written at once, so the last change is not lost.
         _zeroMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var filter = $"{Source},{SceneEncoder.Bt709},setpts=(RTCTIME-{_zeroMs}000)/(TB*1000000)";
-        var start = new ProcessStartInfo("ffmpeg")
-            { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-stats_period", "0.1",
-            "-filter_complex", filter, "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "8", "-flush_packets", "1", _raw })
-            start.ArgumentList.Add(argument);
-        var errors = "";
-        try { _camera = Process.Start(start); }
+        var (errors, filmed) = ("", 0);
+        try { _camera = Camera(filter, _raw, frames => filmed = frames, error => errors += error); }
         catch (Win32Exception) { return "ffmpeg was not found; it films the scenes"; }
-        if (_camera is null) return "ffmpeg did not start";
-        var filmed = 0;
-        _camera.ErrorDataReceived += (_, e) => errors += e.Data;
-        _camera.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data?.StartsWith("frame=") == true && int.TryParse(e.Data[6..], out var frames)) filmed = frames;
-        };
-        _camera.BeginErrorReadLine();
-        _camera.BeginOutputReadLine();
         // The scene begins when the window has stood still: what was opened is
         // drawn by then, and what started with the editor is done.
         var (seen, since, began) = (0, DateTime.UtcNow, DateTime.UtcNow);
@@ -203,36 +189,67 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
     {
         if (_camera is null) return "the camera is not running";
         StopCamera();
-        string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
-        var skip = Math.Max(0, (from.ToUnixTimeMilliseconds() - _zeroMs) / 1000.0);
-        string At(long ms) => N((ms - from.ToUnixTimeMilliseconds()) / 1000.0);
-        var left = cuts.Sum(c => c.To - c.From) / 1000.0;
+        var length = Math.Max(0, (from.ToUnixTimeMilliseconds() - _zeroMs) / 1000.0) + seconds + cuts.Sum(c => c.To - c.From) / 1000.0;
         // Between two changes the picture stands still, and so it does after the last one.
         // -copyts: the frames keep their times; ffmpeg would move the first one to 0.
-        var problem = Ffmpeg(["-copyts", "-i", _raw, "-vf", $"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration={N(skip + seconds + left)}," +
-            $"trim=start={N(skip)},setpts=PTS-STARTPTS{(cuts.Count == 0 ? "" : $",select='not({string.Join("+", cuts.Select(c => $"gte(t,{At(c.From)})*lt(t,{At(c.To)})"))})',setpts=N/30/TB")},trim=duration={N(seconds)}",
+        var problem = Ffmpeg(["-copyts", "-i", _raw, "-vf", $"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration={N(length)},{Kept(from, _zeroMs, seconds, cuts)}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", _clip]);
         if (problem is null) File.Delete(_raw);
         return problem;
     }
 
+    // What the film keeps of a raw clip that began at zeroMs: from `from` on, without what is cut out.
+    internal static string Kept(DateTimeOffset from, long zeroMs, double seconds, IReadOnlyList<Cut> cuts)
+    {
+        string At(long ms) => N((ms - from.ToUnixTimeMilliseconds()) / 1000.0);
+        return $"trim=start={N(Math.Max(0, (from.ToUnixTimeMilliseconds() - zeroMs) / 1000.0))},setpts=PTS-STARTPTS" +
+            (cuts.Count == 0 ? "" : $",select='not({string.Join("+", cuts.Select(c => $"gte(t,{At(c.From)})*lt(t,{At(c.To)})"))})',setpts=N/30/TB") +
+            $",trim=duration={N(seconds)}";
+    }
+
+    internal static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    // Films what the filter captures into a file whose frames keep the times they came at; says how many there are by now.
+    internal static Process Camera(string filter, string raw, Action<int> filmed, Action<string?> error)
+    {
+        var start = new ProcessStartInfo("ffmpeg")
+            { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-stats_period", "0.1",
+            "-filter_complex", filter, "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "8", "-flush_packets", "1", raw })
+            start.ArgumentList.Add(argument);
+        var camera = Process.Start(start) ?? throw new Win32Exception("ffmpeg did not start");
+        camera.ErrorDataReceived += (_, e) => error(e.Data);
+        camera.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data?.StartsWith("frame=") == true && int.TryParse(e.Data[6..], out var frames)) filmed(frames);
+        };
+        camera.BeginErrorReadLine();
+        camera.BeginOutputReadLine();
+        return camera;
+    }
+
     private void StopCamera()
     {
-        if (_camera is null) return;
+        End(_camera);
+        _camera = null;
+    }
+
+    internal static void End(Process? camera)
+    {
+        if (camera is null) return;
         try
         {
-            _camera.StandardInput.Write("q"); // ffmpeg's own way to end
-            _camera.StandardInput.Flush();
+            camera.StandardInput.Write("q"); // ffmpeg's own way to end
+            camera.StandardInput.Flush();
         }
         catch (IOException) { } // it has ended already
         // While the window stands still ffmpeg waits for a frame and does not hear it.
         // Every frame is in the file already, so it can as well be ended.
-        if (!_camera.WaitForExit(1500)) { _camera.Kill(); _camera.WaitForExit(); }
-        _camera.Dispose();
-        _camera = null;
+        if (!camera.WaitForExit(1500)) { camera.Kill(); camera.WaitForExit(); }
+        camera.Dispose();
     }
 
-    private static string? Ffmpeg(string[] arguments)
+    internal static string? Ffmpeg(string[] arguments)
     {
         try
         {

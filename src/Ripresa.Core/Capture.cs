@@ -188,7 +188,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     {
         "open", "select", "go", "type", "press", "point", "click", "right-click", "choose", "wait",
         "copy", "replace", "edit", "vscode.open", "vscode.edit", "vscode.command",
-        "web.goto", "web.click", "web.type", "terminal.run", "terminal.open",
+        "web.goto", "web.click", "web.type", "terminal.run", "terminal.open", "console.open",
     };
 
     private string? _lastOpened;
@@ -244,8 +244,8 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
             }
             case "select" or "go" or "type":
                 return Hand(step.Gesture);
-            case "press" or "point" or "click" or "right-click" or "choose" or "wait" or "terminal.open":
-                return new(false, $"{step.Action} needs the real editor: ripresa record --launch");
+            case "press" or "point" or "click" or "right-click" or "choose" or "wait" or "terminal.open" or "console.open":
+                return new(false, $"{step.Action} needs a real window: ripresa record");
             case "edit":
                 // Cell edits belong to the product under film (e.g. Soro's grid);
                 // the filesystem adapter cannot perform them honestly.
@@ -261,7 +261,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     private StepResult Hand(Gesture? gesture)
     {
         if (gesture is null) return new(false, "not written in a form that can be done");
-        if (gesture.Target == "to terminal") return new(false, "a terminal needs the real editor: ripresa record --launch");
+        if (gesture.Target is "to terminal" or "to console") return new(false, "that needs a real window: ripresa record");
         if (_lastOpened is null || !File.Exists(_lastOpened)) return new(false, "no file is open");
         var text = File.ReadAllText(_lastOpened);
         if (gesture.Action == "type")

@@ -12,6 +12,9 @@ using Ripresa.Core;
 //                 and events.jsonl into <dir>. A real shoot works on a
 //                 sandbox copy of the storyboard folder, never the original.
 
+// The hand in a console window being filmed; the recorder starts it.
+if (args is ["console-hand", var consolePid]) return ConsoleHand.Serve(uint.Parse(consolePid));
+
 if (args.Length >= 1 && args[0] == "new")
 {
     // ripresa new <template> [out.ripresa]
@@ -507,7 +510,9 @@ static int Record(string[] args)
     var adapter = MakeAdapter(adapterName, sandbox, board.Film, soroCli, lyscCli, kakiwariCli);
 
     // Prepare the isolated profile and tell the shooter exactly what runs.
+    var consoles = ConsoleStage.Names(board);
     var profileDir = Path.Combine(outDir, "profile");
+    if (consoles.Count > 0) launched = true;
     // Every take begins with the same window: what the last one left (its layout, that
     // messages are off, which is switched and not set) would be seen in this one.
     if (launched && Directory.Exists(profileDir))
@@ -545,9 +550,36 @@ static int Record(string[] args)
     var env = new RecordEnvironment(
         OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "linux",
         "Default Dark Modern", null, null, null);
-    var (ok, message) = launched ? Launched()
+    // Everything that is seen but not written in the storyboard. The storyboard itself is
+    // left out, or no change of it would leave a scene as it was.
+    string Surroundings()
+    {
+        var storyboard = Path.GetFullPath(file);
+        var soundtrack = AudioPlanner.Plan(board, null).Music is { } music // heard, not filmed
+            ? Path.GetFullPath(Path.Combine(storyboardDir, music.File)) : null;
+        return Takes.HashFolder(storyboardDir, f => string.Equals(f, storyboard, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(f, soundtrack, StringComparison.OrdinalIgnoreCase)
+            || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
+            || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    }
+    var (ok, message) = consoles.Count > 0 ? InConsoles() : launched ? Launched()
         : Recorder.Run(board, storyboardDir, outDir, new OsScreenshotter(), env,
             TimeSpan.FromMinutes(30), adapter, sandbox);
+
+    // Console windows need no editor: they are opened, used and filmed from here.
+    (bool, string) InConsoles()
+    {
+        try
+        {
+            using var stage = new ConsoleStage(sandbox, profileDir, consoles.Count);
+            var replay = new ConsoleReplay(CapturePlanner.Compile(board), outDir!, stage);
+            return Recorder.Run(board, storyboardDir, outDir!, stage, env, TimeSpan.FromMinutes(40), adapter, sandbox, stage,
+                () => new Thread(replay.Run) { IsBackground = true }.Start(),
+                string.Join("\n", ConsoleStage.Fingerprint, adapterName, Surroundings()), all, Console.WriteLine);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PlatformNotSupportedException or IOException)
+        { return (false, ex.Message); }
+    }
 
     // The window opens once the plan it replays is written, and closes with the recording.
     (bool, string) Launched()
@@ -555,16 +587,7 @@ static int Record(string[] args)
         var film = new FilmedEditor(() => EditorWindow.Open(codePath, profileDir, sandbox, Path.Combine(outDir!, "plan.json"), extensions));
         try
         {
-            // Everything that is seen but not written in the storyboard. The storyboard itself is
-            // left out, or no change of it would leave a scene as it was.
-            var storyboard = Path.GetFullPath(file);
-            var soundtrack = AudioPlanner.Plan(board, null).Music is { } music // heard, not filmed
-                ? Path.GetFullPath(Path.Combine(storyboardDir, music.File)) : null;
-            var setting = string.Join("\n", "2", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions),
-                Takes.HashFolder(storyboardDir, f => string.Equals(f, storyboard, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(f, soundtrack, StringComparison.OrdinalIgnoreCase)
-                    || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
-                    || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
+            var setting = string.Join("\n", "2", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions), Surroundings());
             return Recorder.Run(board, storyboardDir, outDir!, film, env,
                 TimeSpan.FromMinutes(40), adapter, sandbox, film, film.Open, setting, all, Console.WriteLine);
         }

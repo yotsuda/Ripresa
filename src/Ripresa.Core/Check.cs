@@ -44,6 +44,7 @@ public static class Check
                 diags.Add(At(scene.Node, "ripresa110", Severity.Error,
                     $"Duplicate scene name '{scene.Name}'. Scene names are how takes refer to each other."));
 
+        var consoles = ConsoleStage.Names(board);
         foreach (var scene in board.Scenes)
         {
             foreach (var clause in scene.Clauses)
@@ -113,16 +114,20 @@ public static class Check
                 {
                     if (Gesture.Of(action) is not { } gesture)
                         diags.Add(At(action.Node, "ripresa190", Severity.Error,
-                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", go to terminal \"name\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
+                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", go to terminal \"name\", go to console \"name\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
                     else if (gesture.ChoosesPlace) chosen = true;
                     else if (!chosen && !gesture.InWindow)
                         diags.Add(At(action.Node, "ripresa191", Severity.Error,
                             $"Where? Choose the place in this scene first: do select \"...\" or do go after \"...\". A scene is filmed again on its own."));
                 }
-                if (verb == "terminal.open" && action.Tokens.Count(x => x.Kind == SyntaxKind.StringLiteral) < 2)
-                    diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: terminal.open \"name\" \"program\" \"argument\" …"));
+                if (verb is "terminal.open" or "console.open" && action.Tokens.Count(x => x.Kind == SyntaxKind.StringLiteral) < 2)
+                    diags.Add(At(action.Node, "ripresa190", Severity.Error, $"Write it as: {verb} \"name\" \"program\" \"argument\" …"));
+                if ((Gesture.Of(action) is { Target: "to console" } goes ? goes.Text : (Gesture.Of(action) ?? Awaited.Of(action.RestText))?.Console) is { } console
+                    && !consoles.Contains(console))
+                    diags.Add(At(action.Node, "ripresa193", Severity.Error,
+                        $"No console \"{console}\" is there. Open it with console.open \"{console}\" \"program\", or write wait for console \"{console}\" for one that a program opens."));
                 if (verb == "wait" && Awaited.Of(action.RestText) is null)
-                    diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: wait for \"text\" in editor, or in preview."));
+                    diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: wait for \"text\", in editor, in preview or in console \"name\"; or wait for console \"name\"."));
                 if (Regex.IsMatch(action.RestText, @"\bat\s+\d+\s*,\s*\d+"))
                     diags.Add(At(action.Node, "ripresa147", Severity.Warning,
                         "Coordinate click. Name the target instead; coordinates break when the product moves."));
