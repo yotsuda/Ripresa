@@ -112,12 +112,14 @@ public static class Check
                 {
                     if (Gesture.Of(action) is not { } gesture)
                         diags.Add(At(action.Node, "ripresa190", Severity.Error,
-                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, or choose \"text\" from \"what the list shows\" in preview."));
+                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
                     else if (gesture.ChoosesPlace) chosen = true;
                     else if (!chosen && !gesture.InWindow)
                         diags.Add(At(action.Node, "ripresa191", Severity.Error,
                             $"Where? Choose the place in this scene first: do select \"...\" or do go after \"...\". A scene is filmed again on its own."));
                 }
+                if (verb == "wait" && Awaited.Of(action.RestText) is null)
+                    diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: wait for \"text\" in editor, or in preview."));
                 if (Regex.IsMatch(action.RestText, @"\bat\s+\d+\s*,\s*\d+"))
                     diags.Add(At(action.Node, "ripresa147", Severity.Warning,
                         "Coordinate click. Name the target instead; coordinates break when the product moves."));
@@ -146,6 +148,10 @@ public static class Check
             foreach (var cue in scene.FindAll("cue").Where(c => string.IsNullOrWhiteSpace(c.FirstString)))
                 diags.Add(At(cue.Node, "ripresa155", Severity.Error,
                     "Which moment? Write cue \"the chart is there\" before the gesture it is seen with, or first in the scene."));
+
+            foreach (var play in scene.FindAll("play").Where(c => string.IsNullOrWhiteSpace(c.FirstString)))
+                diags.Add(At(play.Node, "ripresa156", Severity.Error,
+                    "Play what? Write play \"song.mp3\" [from 8s] [for 12s] [after 0.4s] before the gesture it is heard with."));
 
             foreach (var voice in scene.FindAll("voice"))
             {

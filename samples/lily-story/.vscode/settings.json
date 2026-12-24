@@ -1,0 +1,10 @@
+{
+  "files.exclude": { "**/.vscode": true, "**/*.ripresa": true, "**/ripresa-out": true, "**/*.orecchiante.json": true, "**/*.parts*": true },
+  "explorer.openEditors.visible": 0,
+  "editor.quickSuggestions": { "other": "off", "comments": "off", "strings": "off" },
+  "editor.suggestOnTriggerCharacters": false,
+  "lilysharp.preview.theme": "light",
+  "lilysharp.playback.audition": false,
+  "lilysharp.recordings.fetchLyrics": "never",
+  "lilysharp.audio.fetchLyrics": "never"
+}

@@ -223,7 +223,7 @@ async function replay(planUri: vscode.Uri): Promise<void> {
     await mark(`step-${index}.request`, at);
     const result = vscode.Uri.joinPath(markers, `step-${index}.result`);
     // Read, not only looked for: a file just put there can still be held for a moment (by a virus scanner, say).
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < 9000; i++) {
       try { return JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(result)).toString('utf8')); }
       catch { await new Promise(r => setTimeout(r, 100)); }
     }
@@ -237,7 +237,7 @@ async function replay(planUri: vscode.Uri): Promise<void> {
     began = Date.now() + 200;
   };
   const finishScene = async (scene: string, seconds: number): Promise<void> => {
-    if (began !== undefined) { await until(began + seconds * 1000 + 300); }
+    if (began !== undefined) { await until(began + seconds * 1000 + 300); await hand.save(); }
     else { await until(Date.now() + 500); } // let the window finish drawing
     if (began !== undefined) {
       await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(base, 'frames', `${scene}.times.json`), Buffer.from(JSON.stringify(hand.times)));
@@ -245,7 +245,8 @@ async function replay(planUri: vscode.Uri): Promise<void> {
     }
     await mark(`${scene}.ready`, String(began ?? 'ready'));
     began = undefined;
-    await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 60,
+    // The product may still be at work, and the clip is made on the same machine.
+    await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 300,
       `recorder did not ack scene '${scene}'`);
   };
 
@@ -253,22 +254,29 @@ async function replay(planUri: vscode.Uri): Promise<void> {
   // film there is nothing to do.
   const quick = (scene: string): boolean => !!plan.filming && !plan.filming.includes(scene);
   const steps = plan.steps.slice(0, plan.steps.reduce((end, s, i) => quick(s.scene) ? end : i + 1, 0));
+  // Done by the recorder, in the window itself.
+  const used = (step: PlanStep): boolean => ['click', 'right-click', 'choose'].includes(step.gesture?.action ?? '');
+  // A command that asks something ends when it is answered, by what the storyboard does next.
+  const run = (step: PlanStep): Promise<unknown> => hand.save().then(() => Promise.race([
+    vscode.commands.executeCommand(step.strings[0], ...hand.arguments(step.strings.slice(1))), until(Date.now() + 10000)]));
   const doQuickly = async (step: PlanStep): Promise<{ ok: boolean; message: string }> => {
     let done = { ok: true, message: 'done quickly' };
     if (step.kind !== 'do' || step.gesture?.action === 'point') { return done; }
-    if (step.gesture?.action === 'click' || step.gesture?.action === 'choose') {
+    if (used(step)) {
       done = await askRecorder(step.index);
       if (done.ok) { await until(Date.now() + 800); await hand.save(); }
     } else if (step.gesture) {
       await hand.perform(step.gesture);
       await hand.save();
     } else if (step.action === 'vscode.command' && step.strings[0]) {
-      await vscode.commands.executeCommand(step.strings[0], ...hand.arguments(step.strings.slice(1)));
+      await run(step);
       await until(Date.now() + 1000);
     } else { done = await askAndOpen(step); }
     return done;
   };
   const askAndOpen = async (step: PlanStep): Promise<{ ok: boolean; message: string }> => {
+    // Saved when somebody looks, not after every gesture: that takes time the next one needs.
+    await hand.save();
     const answer = await askRecorder(step.index);
     if (answer.ok && step.action === 'vscode.open') {
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(workspace, step.strings[0]));
@@ -293,7 +301,7 @@ async function replay(planUri: vscode.Uri): Promise<void> {
         } else if (step.gesture) {
           // The camera starts with the first gesture: what comes before it only sets the scene.
           if (began === undefined) { await roll(step.scene); }
-          if (step.gesture.action === 'click' || step.gesture.action === 'choose') {
+          if (used(step)) {
             // The recorder does it, in the window itself.
             const at = await notTooLate(began!, step.gesture.beats[0]);
             hand.times.push([at]);
@@ -314,10 +322,9 @@ async function replay(planUri: vscode.Uri): Promise<void> {
               const times = hand.times[hand.times.length - 1];
               await mark(`step-${step.index}.hand`, JSON.stringify([times[0], times[times.length - 1]]));
             }
-            await hand.save();
           }
         } else if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
-          await vscode.commands.executeCommand(step.strings[0], ...hand.arguments(step.strings.slice(1)));
+          await run(step);
           message = `ran command ${step.strings[0]}`;
           // No command says when what it opened is drawn; for a filmed scene the camera waits for that as well.
           if (began === undefined) { await until(Date.now() + 3000); }

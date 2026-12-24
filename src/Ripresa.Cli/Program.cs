@@ -282,7 +282,7 @@ switch (args[0])
         var audioMap = "";
         if (!format.Silent)
         {
-            var plan = AudioPlanner.Plan(board, format.Name);
+            var plan = AudioPlanner.Plan(board, format.Name, screenshotsDir);
             if (plan.HasAudio)
             {
                 // The music first: what is wrong with it is said before the voices, which take long.
@@ -296,6 +296,18 @@ switch (args[0])
                         Console.Error.WriteLine($"music \"{wanted.File}\": {musicProblem}");
                         return 1;
                     }
+                }
+                var sounds = new List<Sound>();
+                foreach (var sound in plan.Sounds)
+                {
+                    var (source, problem) = sound.Source.Prepare(Path.GetDirectoryName(Path.GetFullPath(args[1]))!,
+                        Path.GetFullPath(framesDir), Console.WriteLine);
+                    if (source is null)
+                    {
+                        Console.Error.WriteLine($"play \"{sound.Source.File}\": {problem}");
+                        return 1;
+                    }
+                    sounds.Add(sound with { Source = source });
                 }
                 var audioInputs = new StringBuilder();
                 var lines = new List<VoiceLine>();
@@ -327,9 +339,12 @@ switch (args[0])
                 }
                 for (var i = 0; i < settled.Count; i++)
                     Console.WriteLine(FormattableString.Invariant($"voice {settled[i].StartSeconds,6:0.00}s +{lengths[i]:0.00}s \"{settled[i].Text}\""));
+                foreach (var (sound, written) in sounds.Zip(plan.Sounds))
+                    Console.WriteLine(FormattableString.Invariant($"play  {sound.StartSeconds,6:0.00}s +{sound.Seconds:0.00}s {written.Source.File} from {sound.From:0.##}s"));
                 if (narrator.SpokenBy.Count > 0) Console.WriteLine("spoken by " + string.Join(", ", narrator.SpokenBy));
                 if (music is not null) audioInputs.Append($"-i \"{music.File}\" ");
-                var effective = new AudioPlan(settled, music);
+                foreach (var sound in sounds) audioInputs.Append($"-i \"{sound.Source.File}\" ");
+                var effective = new AudioPlan(settled, music) { Sounds = sounds };
                 if (effective.HasAudio)
                 {
                     var graph = AudioPlanner.FilterGraph(effective,
@@ -480,6 +495,14 @@ static int Record(string[] args)
 
     // The editor and the adapter both work on this copy, never on the original.
     var sandbox = Path.Combine(outDir, "sandbox");
+    // What the product wrote in the last take is not there when this one begins.
+    if (File.Exists(Path.Combine(outDir, "plan.json")) && Directory.Exists(sandbox))
+        try { Directory.Delete(sandbox, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"files of an earlier recording are still in use: {ex.Message}");
+            return 1;
+        }
     Sandbox.CopyTree(storyboardDir, sandbox, outDir);
     var adapter = MakeAdapter(adapterName, sandbox, board.Film, soroCli, lyscCli, kakiwariCli);
 
@@ -503,6 +526,7 @@ static int Record(string[] args)
           "workbench.startupEditor": "none", "workbench.tips.enabled": false, "workbench.activityBar.location": "hidden",
           "chat.disableAIFeatures": true, "extensions.ignoreRecommendations": true,
           "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
+          "window.menuStyle": "custom", "files.simpleDialog.enable": true,
           "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"
         }
         """;
@@ -540,7 +564,7 @@ static int Record(string[] args)
                     || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
                     || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
             return Recorder.Run(board, storyboardDir, outDir!, film, env,
-                TimeSpan.FromMinutes(10), adapter, sandbox, film, film.Open, setting, all, Console.WriteLine);
+                TimeSpan.FromMinutes(40), adapter, sandbox, film, film.Open, setting, all, Console.WriteLine);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PlatformNotSupportedException or IOException)
         { return (false, ex.Message); }

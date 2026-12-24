@@ -8,6 +8,7 @@ namespace Ripresa.Core;
 //   type "text"   | press "ctrl+shift+up" [4 times]
 //   point at [column] "text" [in preview | in editor]
 //   click "text" [beside "text"] [in preview | in editor]
+//   right-click "text" [beside "text"] [in preview | in editor]
 //   choose "text" from "what the list shows" [in preview | in editor]
 // select and go choose the place; type and press act on the place chosen last
 // in the same scene. point lights up what is written somewhere in the window, or
@@ -16,7 +17,7 @@ namespace Ripresa.Core;
 public sealed record Gesture(string Action, string? Target, string Text, int Times, bool Column = false, string? Beside = null, string? From = null)
 {
     public static readonly IReadOnlySet<string> Actions =
-        new HashSet<string> { "select", "go", "type", "press", "point", "click", "choose" };
+        new HashSet<string> { "select", "go", "type", "press", "point", "click", "right-click", "choose" };
 
     private static readonly Regex Form = new(
         """^(?:(select)(?: (line))?|(go) (after|before)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
@@ -25,10 +26,10 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
         """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
 
     private const string Quoted = "\"((?:[^\"\\\\]|\\\\.)*)\"";
-    private static readonly Regex Using = new($"^(?:click {Quoted}(?: beside {Quoted})?|choose {Quoted} from {Quoted})(?: in (preview|editor))?$");
+    private static readonly Regex Using = new($"^(?:(right-)?click {Quoted}(?: beside {Quoted})?|choose {Quoted} from {Quoted})(?: in (preview|editor))?$");
 
     // Done with what is seen in the window, not in the text of the file.
-    public bool InWindow => Action is "point" or "click" or "choose";
+    public bool InWindow => Action is "point" or "click" or "right-click" or "choose";
     public bool ChoosesPlace => Action is "select" or "go";
 
     // The gesture of a `do` clause; null when it is another action, or not
@@ -41,8 +42,8 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
                 ? new("point", p.Groups[3].Success ? p.Groups[3].Value : null, thing, 1, p.Groups[1].Success) : null;
         if (Using.Match(words) is { Success: true } u)
         {
-            string? Said(int i) => u.Groups[i].Success ? Clause.Unquote($"\"{u.Groups[i].Value}\"") : null;
-            var used = new Gesture(Said(1) is null ? "choose" : "click", u.Groups[5].Success ? u.Groups[5].Value : null,
+            string? Said(int i) => u.Groups[i + 1].Success ? Clause.Unquote($"\"{u.Groups[i + 1].Value}\"") : null;
+            var used = new Gesture(Said(1) is null ? "choose" : u.Groups[1].Value + "click", u.Groups[6].Success ? u.Groups[6].Value : null,
                 Said(1) ?? Said(3)!, 1, Beside: Said(2), From: Said(4));
             return used.Text.Length == 0 || used.Beside == "" || used.From == "" ? null : used;
         }
@@ -65,6 +66,18 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     }));
 }
 
+// `do wait for "text" [in preview | in editor]`: nothing goes on until the window
+// shows it. Written before a scene's first gesture it is not in the film.
+public static class Awaited
+{
+    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(14);
+
+    public static Gesture? Of(string rest) =>
+        Regex.Match(rest.Trim(), """^wait for ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""") is { Success: true } m
+        && Clause.Unquote(m.Groups[1].Value) is { Length: > 0 } text
+            ? new("wait", m.Groups[2].Success ? m.Groups[2].Value : null, text, 1) : null;
+}
+
 // When each gesture of a scene happens, in seconds from the scene's start. The
 // editor acts by it and the renderer shows the keys by it, and every take of a
 // scene is the same.
@@ -75,7 +88,7 @@ public static class GestureTiming
     // In beats: a press or choosing a place is one, a character typed is less, and
     // what is pointed at or used is looked at for longer.
     private static double Beats(Gesture g) =>
-        g.Action switch { "type" => g.Text.Length * Character, "point" or "click" or "choose" => Pointing, _ => g.Times };
+        g.Action switch { "type" => g.Text.Length * Character, "point" or "click" or "right-click" or "choose" => Pointing, _ => g.Times };
 
     public static double Beat(IReadOnlyList<Gesture> gestures, double sceneSeconds)
     {

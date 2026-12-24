@@ -1,0 +1,17 @@
+title "My Melody"
+tempo 4 = 132
+time 4/4
+key f major
+octave relative
+
+part flute { instrument flute }
+
+section A {
+  flute {
+    r1 |
+  }
+}
+
+score {
+  staff flute
+}

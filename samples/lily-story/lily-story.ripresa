@@ -1,0 +1,120 @@
+# A song that exists only as a recording becomes a score, and the score is text. Filmed in the real editor.
+# A bar of the song is 1.818 s, and every scene lasts whole bars: the film cuts on the beat.
+# Film with: ripresa record samples/lily-story/lily-story.ripresa --out <dir> --adapter lily --lysc-cli <lysc.exe>
+#   --extension yotsuda.lilysharp --extension yotsuda.lilysharp-soundfont --extension yotsuda.orecchiante
+film lily-story
+  title "Lily#"
+  audience "musicians and developers who want a score they can edit"
+  promise "Sheet music from recordings, and from plain text"
+  format narrated 16:9 92.7s
+  narrator aiden
+  seed 42
+
+music "evening-calm.mp3" license "own piece: Evening Calm Bossa, from the Lily# songs page"
+
+scene hook 7.273s
+  play "evening-calm.mp3" volume -4dB
+  show words "You have a song." "Only a recording." "No sheet music."
+  voice "You have a song, but only the recording. No sheet music."
+
+scene convert 10.909s
+  do vscode.command "workbench.view.explorer"
+  do vscode.command "notifications.toggleDoNotDisturbMode"
+  do vscode.command "notifications.clearAll"
+  voice "Give the MP3 to Lily Sharp. It listens, right here on your computer, and writes the song down."
+  do right-click "evening-calm.mp3"
+  do click "Convert Audio to Lily#"
+  do click "Write the Chart Here"
+  do point at "reading evening-calm.mp3"
+  show editor
+  caption "Right-click an .mp3 and convert it"
+  camera wide
+
+scene score 10.909s
+  claim "A recording becomes a score with key, tempo, chords, bass and drums"
+  do wait for "by orecchiante" in editor
+  do vscode.command "workbench.action.closeSidebar"
+  do vscode.command "notifications.clearAll"
+  do open "evening-calm.lys"
+  do wait for "Score:" in preview
+  voice "And here is the score. The tempo, the key, the chords, the bass line, even the drums."
+  do point at "tempo 4 = 132" in editor
+  do point at "key f major" in editor
+  show preview
+  caption "Tempo, key, chords, bass and drums (the wait is cut)"
+  camera wide then push preview
+  expect notes > 200
+
+scene play 14.545s
+  claim "The recording plays under the score"
+  voice "Press play, and the recording runs under the page, bar by bar."
+  play "evening-calm.mp3" after 0.65s
+  do click "Play" in preview
+  show preview
+  caption "The recording plays with its score"
+  camera wide then push preview
+  expect notes > 200
+
+scene doubt 9.091s
+  claim "Where the reader is not sure it says so, and one key tries the other chord"
+  do vscode.command "lilysharp.previewStop"
+  voice "Where it isn't sure, it says so. One key tries the other chord."
+  do go before "C/E@or(Am7)"
+  do press "ctrl+shift+up"
+  show preview
+  caption "Not sure? It offers a second guess"
+  camera push editor
+  expect notes > 200
+
+scene write 14.545s
+  claim "The score is plain text, and what is typed is drawn at once"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "melody.lys"
+  do vscode.command "lilysharp.openPreviewToSide"
+  voice "Or start with an empty page. The score is plain text: type a melody, and it's drawn as you write."
+  do select "r1 |"
+  do type "a'4. g8 f2|"
+  do press "enter"
+  do type "d4 f g4. a8|"
+  do press "enter"
+  do type "c4. a8 g2|"
+  do press "enter"
+  do type "f8 g a c f2|"
+  show preview
+  caption "The score is plain text, drawn as you type"
+  camera wide then push preview
+  expect text "f8 g a c f2|" visible
+
+scene key 7.273s
+  claim "What is selected moves up or down in its key"
+  voice "Is that last bar too high? Select it, and one key moves it down."
+  do select line "f8 g a c f2|"
+  do press "ctrl+shift+down" 3 times
+  show preview
+  caption "Move the notes with one key"
+  camera wide
+  expect notes > 10
+
+scene ai 12.727s
+  claim "An AI can write a whole piece in Lily#"
+  do vscode.command "workbench.action.closeAllEditors"
+  do open "Evening-Calm-Bossa.lys"
+  do vscode.command "lilysharp.openPreviewToSide"
+  do wait for "Score:" in preview
+  do vscode.command "workbench.action.focusFirstEditorGroup"
+  do vscode.command "notifications.clearAll"
+  voice "Your AI can write it, too. In fact, this song was composed by an AI, as text, in Lily Sharp."
+  do point at "Composed in Claude Code" in editor
+  play "evening-calm.mp3" after 0.5s
+  do click "Play" in preview
+  show preview
+  caption "This song was written by an AI, as text"
+  camera wide then push preview
+  expect notes > 200
+
+scene closing 5.455s
+  claim "Sheet music from recordings, and from plain text"
+  play "evening-calm.mp3" from 84.4s
+  voice "From a recording, or from an idea. Lily Sharp."
+  show title
+  expect title visible

@@ -62,7 +62,7 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         foreach (var argument in new[] { "--user-data-dir", Path.Combine(profileDir, "user-data"), "--extensions-dir", extensionsDir,
             $"--remote-debugging-port={port}", $"--force-device-scale-factor={Fineness.ToString(CultureInfo.InvariantCulture)}",
             // A window behind another one is drawn all the same.
-            "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+            "--disable-features=CalculateNativeWinOcclusion", "--disable-audio-output", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--new-window", workspace })
             start.ArgumentList.Add(argument);
         start.Environment["RIPRESA_PLAN"] = planPath;

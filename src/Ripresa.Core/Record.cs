@@ -158,17 +158,38 @@ public static class Recorder
             foreach (var file in new[] { Mark.FileOf(frames, scene), Click.FileOf(frames, scene), Hand.FileOf(frames, scene), Path.Combine(frames, scene + ".times.json") })
                 File.Delete(file);
         }
+        // The editor may still be writing what is already there to see.
+        static string Written(string file)
+        {
+            for (var i = 0; ; i++)
+                try { return File.ReadAllText(file); }
+                catch (IOException) when (i < 50) { Thread.Sleep(20); }
+        }
         StepResult InWindow(CaptureStep step)
         {
             if (camera is null) return new(false, "only ripresa record --launch can use the window");
             var looking = System.Diagnostics.Stopwatch.StartNew();
+            if (step.Action == "wait")
+            {
+                if (Awaited.Of(step.Text) is not { } awaited) return new(false, "not written in a form that can be done");
+                while (true)
+                {
+                    Place? there; string? missing;
+                    // A window at hard work may not answer at once.
+                    try { (there, missing) = camera.Find(awaited); }
+                    catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or System.Net.WebSockets.WebSocketException) { (there, missing) = (null, "the window did not answer: " + ex.Message); }
+                    if (there is not null) return new(true, FormattableString.Invariant($"\"{awaited.Text}\" was there after {looking.Elapsed.TotalSeconds:0} s"));
+                    if (looking.Elapsed > Awaited.Longest) return new(false, missing!);
+                    Thread.Sleep(500);
+                }
+            }
             var filmed = toFilm.Contains(step.Scene);
             var (place, problem) = camera.Find(step.Gesture!);
             // Without the camera nothing waits for what the product still has to draw.
             while (!filmed && place is null && looking.Elapsed < TimeSpan.FromSeconds(15)) (place, problem) = camera.Find(step.Gesture!);
             if (place is null) return new(false, problem!);
             // The request says when: a little later than planned if the editor was busy.
-            var from = double.TryParse(File.ReadAllText(Path.Combine(markers, $"step-{step.Index}.request")),
+            var from = double.TryParse(Written(Path.Combine(markers, $"step-{step.Index}.request")),
                 System.Globalization.CultureInfo.InvariantCulture, out var at) ? at : step.Beats![0];
             from += looking.Elapsed.TotalSeconds; // lit up once it is there, not while it is looked for
             if (step.Gesture!.Action != "point")
@@ -199,7 +220,7 @@ public static class Recorder
             if (File.Exists(failed))
             {
                 KeepTakes();
-                return (false, "Replay stopped in the editor: " + File.ReadAllText(failed).Trim());
+                return (false, "Replay stopped in the editor: " + Written(failed).Trim());
             }
             // The editor cannot observe the product; the adapter can. It works on
             // the sandbox the editor has open, so both see the same files.
@@ -207,9 +228,12 @@ public static class Recorder
             {
                 var hand = Path.Combine(markers, $"step-{step.Index}.hand");
                 if (!File.Exists(hand)) continue;
+                double[]? wrote;
+                try { wrote = JsonSerializer.Deserialize<double[]>(File.ReadAllText(hand)); }
+                catch (Exception ex) when (ex is IOException or JsonException) { continue; } // it is still being written
                 handsSeen.Add(step.Index);
                 // Only the camera goes by it: a take without it is as good.
-                if (JsonSerializer.Deserialize<double[]>(File.ReadAllText(hand)) is not [var from, var to] || camera?.Caret() is not { } line) continue;
+                if (wrote is not [var from, var to] || camera?.Caret() is not { } line) continue;
                 hands.Add(new(from, to, line));
                 File.WriteAllText(Hand.FileOf(frames, step.Scene), JsonSerializer.Serialize(hands));
             }
@@ -219,7 +243,7 @@ public static class Recorder
                 if (!File.Exists(Path.Combine(markers, $"step-{step.Index}.request"))) continue;
                 StepResult result;
                 if (step.Kind == StepKind.Expect) adapter?.Changed();
-                try { result = step.Gesture?.InWindow == true ? InWindow(step) : adapter?.Execute(step) ?? new(false, "the recorder has no adapter"); }
+                try { result = step.Gesture?.InWindow == true || step is { Kind: StepKind.Do, Action: "wait" } ? InWindow(step) : adapter?.Execute(step) ?? new(false, "the recorder has no adapter"); }
                 catch (Exception ex) { result = new(false, ex.Message); }
                 answered.Add(step.Index);
                 // Written aside and renamed: the editor never reads half of it.
@@ -252,7 +276,7 @@ public static class Recorder
                 if (error is not null) return (false, error);
                 if (filming == scene)
                 {
-                    if (!long.TryParse(File.ReadAllText(Path.Combine(markers, scene + ".ready")), out var began)) continue;
+                    if (!long.TryParse(Written(Path.Combine(markers, scene + ".ready")), out var began)) continue;
                     var seconds = board.Scenes.First(s => s.Name == scene).DurationSeconds ?? 0;
                     if (camera!.Stop(DateTimeOffset.FromUnixTimeMilliseconds(began), seconds) is { } lost) return (false, lost);
                 }

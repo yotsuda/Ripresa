@@ -395,6 +395,21 @@ Assert(graph.Contains("sidechaincompress") && graph.Contains("loudnorm")
 Assert(!AudioPlanner.FilterGraph(audioPlan with { Music = null }, 9).Contains("[music]")
     && AudioPlanner.FilterGraph(audioPlan with { Lines = [] }, 9).EndsWith("[music]alimiter=limit=0.84:level=0[aout]"),
     "filter graph with the voice alone, and with the music alone");
+var heardBoard = Model.Build(Parser.Parse("film demo\n  title \"Demo\"\nmusic \"bgm.mp3\" license \"CC0\"\nscene a 5s\n  show title\n" +
+    "scene b 9s\n  do press \"up\"\n  play \"song.mp3\" from 8s after 0.4s volume -3dB\n  do press \"down\"\nscene c 5s\n  play \"song.mp3\" for 7.5s\n  show title\n"));
+var heardPlan = AudioPlanner.Plan(heardBoard, null);
+var pressed = 5 + GestureTiming.Of(heardBoard.Scenes[1], null).Times[1][0] + 0.4;
+Assert(heardPlan.Sounds is [{ From: 8, Source: { File: "song.mp3", Volume: -3 } } first, { StartSeconds: 14, Seconds: 7.5, From: 0 }]
+    && Math.Abs(first.StartSeconds - pressed) < 1e-6 && Math.Abs(first.StartSeconds + first.Seconds - 14) < 1e-6,
+    "what a scene plays begins with its gesture and ends with the scene");
+var heardGraph = AudioPlanner.FilterGraph(heardPlan, 19);
+Assert(heardGraph.Contains("[2:a]") && heardGraph.Contains("atrim=8:") && heardGraph.Contains(":eval=frame") && heardGraph.EndsWith("[music][played]amix=inputs=2:normalize=0,alimiter=limit=0.84:level=0[aout]"),
+    "the music is silent while a scene plays something");
+Assert(Model.Build(Parser.Parse("film demo\nscene a 5s\n  do right-click \"song.mp3\"\n")).Scenes[0].FindAll("do").Select(Gesture.Of).Single()
+    is { Action: "right-click", Text: "song.mp3", InWindow: true }, "a right-click is a gesture in the window");
+Assert(Awaited.Of("wait for \"ready\" in editor") is { Text: "ready", Target: "editor" } && Awaited.Of("wait \"ready\"") is null
+    && Has("film demo\nscene open 4s\n  do wait \"ready\"\n  show title\n", "ripresa190"), "wait for a text");
+Assert(Has("film demo\nscene open 4s\n  play\n  show title\n", "ripresa156"), "play without a file errors");
 Assert(new Music("a.mp3", 0, 30).Plays(100) == 4 && new Music("a.mp3", 0, 98).Plays(100) == 1
     && new Music("a.mp3", 0, 300).Plays(100) == 1, "music begins again when it ends, but not for the last seconds");
 Assert(new Music("a.mp3", 0, 30, -20).Gain(true) == -10 && new Music("a.mp3", -3, 30, -10).Gain(false) == -9,

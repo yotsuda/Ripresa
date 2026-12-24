@@ -54,8 +54,9 @@ public sealed class WindowText(int port)
         var page = Page(JsonNode.Parse(await Http.GetStringAsync($"http://127.0.0.1:{port}/json/list"))!.AsArray());
         var size = await Evaluate(page, "({ w: innerWidth, h: innerHeight })");
         var (x, y) = ((place.X + place.W / 2) * (double)size["w"]!, (place.Y + place.H / 2) * (double)size["h"]!);
-        foreach (var (type, buttons) in new[] { ("mouseMoved", 0), ("mousePressed", 1), ("mouseReleased", 0) })
-            await Ask(page, "Input.dispatchMouseEvent", new { type, x, y, button = type == "mouseMoved" ? "none" : "left", buttons, clickCount = type == "mouseMoved" ? 0 : 1 });
+        var (button, held) = gesture.Action == "right-click" ? ("right", 2) : ("left", 1);
+        foreach (var (type, buttons) in new[] { ("mouseMoved", 0), ("mousePressed", held), ("mouseReleased", 0) })
+            await Ask(page, "Input.dispatchMouseEvent", new { type, x, y, button = type == "mouseMoved" ? "none" : button, buttons, clickCount = type == "mouseMoved" ? 0 : 1 });
         return null;
     }).GetAwaiter().GetResult();
 
@@ -114,9 +115,11 @@ public sealed class WindowText(int port)
                 Add(await Evaluate(Of(target, "webSocketDebuggerUrl"), $$"""
                     (() => { {{Finder}}
                       const inner = document.querySelector('iframe#active-frame');
+                      // Awaited, the page is touched as well: from then on it may play, and what it plays with is loaded.
+                      if ({{(sought.Action == "wait" ? "true" : "false")}}) inner?.contentWindow?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
                       return inner?.contentDocument ? find(inner.contentDocument, {{search}}, innerWidth, innerHeight) : [];
                     })()
-                    """), (double)view!["x"]!, (double)view["y"]!);
+                    """, asUser: true), (double)view!["x"]!, (double)view["y"]!);
             }
         return places;
     }
@@ -128,7 +131,9 @@ public sealed class WindowText(int port)
     private const string Finder = """
         const find = (doc, { text, column, beside, from, act }, width, height) => {
           const plain = s => (s || '').replace(/\s+/g, ' ').trim();
-          const all = [...doc.querySelectorAll('body *')].filter(e => !['SCRIPT', 'STYLE', 'OPTION'].includes(e.tagName));
+          // VS Code draws its menus in a root of their own.
+          const within = root => [...root.querySelectorAll('*')].flatMap(e => e.shadowRoot ? [e, ...within(e.shadowRoot)] : [e]);
+          const all = (doc.body ? within(doc.body) : []).filter(e => !['SCRIPT', 'STYLE', 'OPTION'].includes(e.tagName));
           if (from) {
             const lists = [...doc.querySelectorAll('select')].filter(s => s.checkVisibility() && plain(s.selectedOptions[0]?.textContent) === from
               && [...s.options].some(o => plain(o.textContent) === text));
@@ -147,8 +152,12 @@ public sealed class WindowText(int port)
             return find(doc, { text }, width, height).sort((a, b) => far(a) - far(b)).slice(0, 1);
           }
           const own = e => plain([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(''));
-          let hits = all.filter(e => own(e) === text || plain(e.textContent) === text);
-          if (!hits.length) hits = all.filter(e => plain(e.textContent).includes(text));
+          // What a closed panel keeps out of sight is not meant.
+          const seen = says => all.filter(e => says(e) && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+          let hits = seen(e => own(e) === text || plain(e.textContent) === text);
+          // A button that shows a picture has its name for those who cannot see it.
+          if (!hits.length) hits = seen(e => plain(e.getAttribute('aria-label')) === text);
+          if (!hits.length) hits = seen(e => plain(e.textContent).includes(text));
           hits = hits.filter(e => !hits.some(o => o !== e && e.contains(o)));
           if (column) return hits.map(hit => {
             for (let cell = hit; cell && cell !== doc.body; cell = cell.parentElement) {
@@ -173,9 +182,11 @@ public sealed class WindowText(int port)
         };
         """;
 
-    private static async Task<JsonNode> Evaluate(string address, string expression)
+    // asUser: the page takes it for something its user did. A page plays no sound before
+    // that, and a click sent from outside the window does not count.
+    private static async Task<JsonNode> Evaluate(string address, string expression, bool asUser = false)
     {
-        var answer = await Ask(address, "Runtime.evaluate", new { expression, returnByValue = true });
+        var answer = await Ask(address, "Runtime.evaluate", new { expression, returnByValue = true, userGesture = asUser });
         return answer["result"]?["result"]?["value"]
             ?? throw new InvalidOperationException("the window could not be searched: " + answer.ToJsonString());
     }

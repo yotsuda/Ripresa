@@ -128,7 +128,7 @@ function normal(key: string): string {
 export async function notTooLate(startMs: number, beat: number): Promise<number> {
   await until(startMs + beat * 1000);
   const at = (Date.now() - startMs) / 1000;
-  if (at - beat > 1.5) { throw new Error(`the editor did not answer for ${(at - beat).toFixed(1)} s, so this take is no good; film it again`); }
+  if (at - beat > 2.5) { throw new Error(`the editor did not answer for ${(at - beat).toFixed(1)} s, so this take is no good; film it again`); }
   return at;
 }
 

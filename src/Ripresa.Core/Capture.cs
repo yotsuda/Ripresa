@@ -9,7 +9,7 @@ namespace Ripresa.Core;
 // from; re-running the same plan after a product change shows which scene
 // broke, by name.
 
-public enum StepKind { Do, Show, Expect, Camera, Caption, Play }
+public enum StepKind { Do, Show, Expect, Camera, Caption }
 
 public sealed record CaptureStep(
     int Index, string Scene, double SceneStartSeconds, double SceneSeconds,
@@ -66,7 +66,6 @@ public static class CapturePlanner
                     "expect" => StepKind.Expect,
                     "camera" => StepKind.Camera,
                     "caption" => StepKind.Caption,
-                    "play" => StepKind.Play,
                     _ => (StepKind?)null,
                 };
                 if (kind is null) continue;
@@ -187,7 +186,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     public string Name => "filesystem";
     public static readonly IReadOnlySet<string> KnownActions = new HashSet<string>
     {
-        "open", "select", "go", "type", "press", "point", "click", "choose",
+        "open", "select", "go", "type", "press", "point", "click", "right-click", "choose", "wait",
         "copy", "replace", "edit", "vscode.open", "vscode.edit", "vscode.command",
         "web.goto", "web.click", "web.type", "terminal.run",
     };
@@ -245,7 +244,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
             }
             case "select" or "go" or "type":
                 return Hand(step.Gesture);
-            case "press" or "point" or "click" or "choose":
+            case "press" or "point" or "click" or "right-click" or "choose" or "wait":
                 return new(false, $"{step.Action} needs the real editor: ripresa record --launch");
             case "edit":
                 // Cell edits belong to the product under film (e.g. Soro's grid);
@@ -430,9 +429,9 @@ public sealed class CliLilyProbe(string lyscCommand = "lysc") : ILilyProbe
     {
         var (exit, json) = Run("notes", scorePath);
         if (exit != 0) return -1;
-        // Count note objects without depending on the exact schema:
-        // every played note carries a pitch field.
-        return Regex.Matches(json, "\"pitch\"").Count;
+        // {"error":null,"notes":[[start, length, pitch, …], …]}
+        try { using var played = JsonDocument.Parse(json); return played.RootElement.GetProperty("notes").GetArrayLength(); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return -1; }
     }
 
     private (int, string) Run(string command, string scorePath)
