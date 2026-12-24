@@ -89,6 +89,10 @@
   "main": "./out/extension.js",
   "name": "ripresa",
   "publisher": "yotsuda",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yotsuda/Ripresa.git"
+  },
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./"

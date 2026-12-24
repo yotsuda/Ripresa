@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- A machine may have only a newer .NET than the 8.0 this is built for. -->
+    <RollForward>Major</RollForward>
     <Authors>Yoshifumi Tsuda</Authors>
     <Copyright>Copyright 2026 Yoshifumi Tsuda</Copyright>
   </PropertyGroup>

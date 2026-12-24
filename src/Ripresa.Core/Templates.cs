@@ -12,7 +12,7 @@ public static class Templates
     {
         ["readme-loop"] = """
             # README loop: 30 seconds, silent, closes on the title.
-            film <product>-readme
+            film my-product-readme
               title "<Product>"
               audience "<who this is for>"
               promise "<the one sentence the viewer takes home>"
@@ -54,7 +54,7 @@ public static class Templates
             """,
         ["feature"] = """
             # Feature introduction: 45 seconds, narrated 16:9.
-            film <product>-feature
+            film my-product-feature
               title "<Product> <feature>"
               audience "<who this is for>"
               promise "<what the feature lets you do>"
@@ -98,7 +98,7 @@ public static class Templates
             """,
         ["changelog"] = """
             # Changelog: what changed, before and after, 30 seconds silent.
-            film <product>-changelog
+            film my-product-changelog
               title "<Product> <version>"
               audience "existing users"
               promise "<the headline change>"

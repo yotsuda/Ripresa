@@ -296,7 +296,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         var progress = $"min(t/{N(travel)},1)";
         return $"{ring}[b];color=c=white:s=18x18:r=30:d={N(scene.Seconds)}[c];" +
                $"[b][c]overlay=x='{X(120)}+({X(tx)}-{X(120)})*{progress}'" +
-               $":y='{Y(560)}+({Y(ty)}-{Y(560)})*{progress}':eof_action=pass{Out}[v];";
+               $":y='{Y(560)}+({Y(ty)}-{Y(560)})*{progress}':eof_action=pass{Out}[v]";
     }
 
     // The font size at which the text is no wider than maxWidth. An estimate:

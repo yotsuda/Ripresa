@@ -272,8 +272,8 @@ switch (args[0])
         for (var i = 0; i < timeline.Scenes.Count; i++)
             File.WriteAllText(Path.Combine(framesDir, $"{i:D2}-{timeline.Scenes[i].Name}.svg"),
                 Renderer.FrameSvg(timeline, timeline.Scenes[i], W, H));
-        var mp4 = Path.GetFullPath(Path.Combine(formatOutDir, timeline.Film + "-" + format.Name + ".mp4"));
-        var gif = Path.GetFullPath(Path.Combine(formatOutDir, timeline.Film + "-" + format.Name + ".gif"));
+        var mp4 = Path.GetFullPath(Path.Combine(formatOutDir, VideoManifest.NameFor(timeline.Film, format.Name) + ".mp4"));
+        var gif = Path.GetFullPath(Path.Combine(formatOutDir, VideoManifest.NameFor(timeline.Film, format.Name) + ".gif"));
         // Audio for narrated formats: TTS per voice line at its scene
         // start, music ducked underneath, loudness normalised. Silent
         // formats stay silent. Missing TTS is said out loud.

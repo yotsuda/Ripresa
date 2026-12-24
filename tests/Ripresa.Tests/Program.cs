@@ -377,6 +377,16 @@ Assert(seeded.Film?.Seed == "42" && seeded.Film?.FrozenAt == "2026-12-22T09:00:0
 Assert(Templates.All.Values.All(tpl =>
     !Check.Run(Parser.Parse(tpl)).Any(d => d.Severity == Severity.Error)),
     "every template is check-clean");
+Assert(VideoManifest.NameFor("<product>-feature", "youtube") == "-product--feature-youtube",
+    "a film whose name is not filled in yet has a file name");
+// An empty filter (";;") makes ffmpeg refuse the whole graph.
+foreach (var (name, template) in Templates.All)
+{
+    var cards = Renderer.Compile(Model.Build(Parser.Parse(template)));
+    var unfilmed = new SceneEncoder(1280, 720, Path.GetTempPath(), null);
+    Assert(cards.Scenes.Select((_, i) => unfilmed.Filters(i, cards)).All(f => f.EndsWith("[v]") && !f.Contains(";;")),
+        $"the cards of the template '{name}' are drawn before anything is filmed");
+}
 Assert(Renderer.PreviewHtml(timeline).Contains("id=scrub"),
     "preview carries a scrub bar");
 

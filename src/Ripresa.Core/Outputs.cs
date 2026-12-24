@@ -11,6 +11,11 @@ public sealed record VideoManifest(string Film, string Format, string Storyboard
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    // The video's file name without its extension. A film's name may hold what a file name may not
+    // (`film <product>-feature`, a name not filled in yet).
+    public static string NameFor(string film, string format) =>
+        string.Concat($"{film}-{format}".Select(c => "<>:\"/\\|?*".Contains(c) || c < ' ' ? '-' : c));
+
     public static string PathFor(string videoPath) => Path.ChangeExtension(videoPath, ".render.json");
 
     public void Write(string videoPath) =>
@@ -57,7 +62,7 @@ public static class Outputs
         RenderedVideo? newest = null;
         foreach (var dir in new[] { folder, Path.Combine(folder, format) })
         {
-            var manifestPath = Path.Combine(dir, $"{film}-{format}.render.json");
+            var manifestPath = Path.Combine(dir, VideoManifest.NameFor(film, format) + ".render.json");
             if (!File.Exists(manifestPath) || VideoManifest.Read(manifestPath) is not { } manifest) continue;
             var video = Path.Combine(dir, manifest.PreviewVideo ?? manifest.Video);
             if (!File.Exists(video)) continue;
