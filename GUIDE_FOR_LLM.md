@@ -46,6 +46,11 @@ scene <name> <seconds>s
 - Loop formats close on the title scene.
 - No secrets, mail addresses, home paths, or absolute asset paths.
   Demo data is synthetic. Music declares its license.
+- `music "bgm.mp3" license "..."` (before the first scene) is heard softly under the
+  voice; `volume -3dB` changes it. `music "bgm.lys"` is a Lily# score: compose
+  one with Lily#'s own tools when the film has none. Write it for the film: as
+  many bars as fill it, the last chord a few seconds before the end, and a tune
+  that leaves room for the voice.
 - Actions are named intentions (`open`, `copy`, `replace`,
   `terminal.run`, `vscode.command`), never coordinates.
 - What a hand does in the open file: first the place, `do select "text"`,

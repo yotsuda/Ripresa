@@ -1,7 +1,9 @@
+using System.Globalization;
+
 namespace Ripresa.Core;
 
 // Audio: narration is declared per scene (`voice "..."`), music once at
-// the top (`music "file" license "..."`). The renderer has each narration
+// the top (`music "file" license "..."`, Music.cs). The renderer has each narration
 // line spoken (Voice.cs), starts it with the gesture it is written before, ducks the music under the voice, and normalises loudness.
 // Silent formats get no audio track at all. If no TTS engine exists the
 // narration is reported missing, never replaced with silence pretending
@@ -10,9 +12,9 @@ namespace Ripresa.Core;
 // EndOfScene: a line has to be said by then.
 public sealed record VoiceLine(string Scene, double StartSeconds, string Text, double EndOfScene = double.MaxValue);
 
-public sealed record AudioPlan(IReadOnlyList<VoiceLine> Lines, string? MusicFile)
+public sealed record AudioPlan(IReadOnlyList<VoiceLine> Lines, Music? Music)
 {
-    public bool HasAudio => Lines.Count > 0 || MusicFile is not null;
+    public bool HasAudio => Lines.Count > 0 || Music is not null;
 }
 
 public static class AudioPlanner
@@ -37,8 +39,7 @@ public static class AudioPlanner
             }
             start += seconds;
         }
-        var music = board.Assets.FirstOrDefault(a => a.Keyword == "music")?.FirstString;
-        return new AudioPlan(lines, music);
+        return new AudioPlan(lines, Music.Of(board.Assets.FirstOrDefault(a => a.Keyword == "music")));
     }
 
     // The lines one after the other, by how long each takes to say; and what does
@@ -60,46 +61,44 @@ public static class AudioPlanner
         return (settled, problems);
     }
 
-    // ffmpeg filter graph: voice clips delayed to their scene starts and
-    // mixed; music looped, ducked under the voice by sidechain
-    // compression, mixed in; loudness normalised to -16 LUFS (web video).
+    // ffmpeg filter graph: the voice clips stand where their scenes have them
+    // and are brought to -16 LUFS; the music is a good deal softer, gives way
+    // a little more while somebody speaks, and fades out with the film.
     // Input indices: 0..voiceCount-1 are voice clips, voiceCount is music
     // when present. Output label is [aout].
     public static string FilterGraph(AudioPlan plan, double totalSeconds, int inputOffset = 0)
     {
+        const string alike = "aresample=48000,aformat=channel_layouts=stereo";
+        const double fade = 2.5;
+        var total = totalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
         var parts = new List<string>();
         for (var i = 0; i < plan.Lines.Count; i++)
         {
             var delayMs = (int)(plan.Lines[i].StartSeconds * 1000);
             parts.Add($"[{inputOffset + i}:a]adelay={delayMs}|{delayMs}[v{i}]");
         }
-        string voiceLabel;
-        if (plan.Lines.Count > 1)
-        {
-            parts.Add(string.Join("", Enumerable.Range(0, plan.Lines.Count)
-                .Select(i => $"[v{i}]")) +
-                $"amix=inputs={plan.Lines.Count}:normalize=0[voice]");
-            voiceLabel = "[voice]";
-        }
-        else voiceLabel = plan.Lines.Count == 1 ? "[v0]" : "";
+        var loudness = FormattableString.Invariant($"loudnorm=I={Music.Full}:TP=-1.5:LRA=11");
+        if (plan.Lines.Count > 0)
+            parts.Add(string.Concat(Enumerable.Range(0, plan.Lines.Count).Select(i => $"[v{i}]"))
+                + (plan.Lines.Count > 1 ? $"amix=inputs={plan.Lines.Count}:normalize=0," : "")
+                + loudness + (plan.Music is null ? "[aout]" : $",{alike}[voice]"));
 
-        if (plan.MusicFile is not null)
+        if (plan.Music is { } music)
         {
-            var musicIndex = inputOffset + plan.Lines.Count;
-            parts.Add($"[{musicIndex}:a]aloop=loop=-1:size=2e9," +
-                      $"atrim=0:{totalSeconds:0.#},volume=0.5[music]");
+            var plays = music.Plays(totalSeconds);
+            parts.Add($"[{inputOffset + plan.Lines.Count}:a]{alike},"
+                + (plays > 1 ? $"aloop=loop={plays - 1}:size=2e9," : "")
+                + FormattableString.Invariant($"volume={music.Gain(plan.Lines.Count > 0):0.##}dB,atrim=0:{total},")
+                + FormattableString.Invariant($"afade=t=out:st={Math.Max(0, totalSeconds - fade):0.###}:d={fade}[music]"));
+            // The voice is silent and not over when its last line is said: the music goes on.
             if (plan.Lines.Count > 0)
             {
-                parts.Add($"{voiceLabel}asplit=2[voice1][voice2]");
-                parts.Add("[music][voice2]sidechaincompress=" +
-                          "threshold=0.02:ratio=8:attack=50:release=400[ducked]");
-                parts.Add("[voice1][ducked]amix=inputs=2:normalize=0[mixed]");
+                parts.Add($"[voice]apad,atrim=0:{total},asplit=2[said][heard]");
+                parts.Add("[music][heard]sidechaincompress=threshold=0.05:ratio=2.5:attack=80:release=900[under]");
+                parts.Add("[said][under]amix=inputs=2:normalize=0[mixed]");
             }
-            else parts.Add("[music]anull[mixed]");
+            parts.Add($"[{(plan.Lines.Count > 0 ? "mixed" : "music")}]alimiter=limit=0.84:level=0[aout]");
         }
-        else parts.Add($"{voiceLabel}anull[mixed]");
-
-        parts.Add("[mixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]");
         return string.Join(";", parts);
     }
 }

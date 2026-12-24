@@ -1,0 +1,169 @@
+// Composed in Claude Code, 2026-12-24
+// Asked: background music for the film soro-story.ripresa (104 seconds), quiet enough for a voice over it
+// The AI: a light piece in A major: a marimba motif over electric piano, bass and soft drums, 41 bars, its last chord at 100 seconds
+
+octave relative
+
+title "One Question"
+tempo 96
+time 4/4
+key a major
+
+part mar "Marimba" "Mar." { instrument piano-right midiInstrument "marimba" }
+part keys "Electric Piano" "E.P." { instrument piano-right midiInstrument "electric piano 1" }
+part pad "Strings" "Str." { instrument piano-right midiInstrument "string ensemble 1" }
+part bs "Bass" "Bs." { instrument bass midiInstrument "acoustic bass" }
+part kit "Drums" "Dr." { clef percussion }
+
+phrase groove {
+  voice { hhc8 hhc hhc hhc hhc hhc hhc hhc | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+phrase turn {
+  voice { hhc8 hhc hhc hhc hhc hhc hho4 | } { bd4 ss8 bd8 bd4 ss8 ss8 | }
+}
+
+phrase ride {
+  voice { cymr4 cymr8 cymr cymr4 cymr8 cymr | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+
+section Intro {
+  mar {
+    e''8@mp r cis8 e r a, r4 |
+    e'8 r cis8 e r fis, a r |
+    fis'8 r d8 fis r a, r4 |
+    e'8 r b8 e r gis, b r |
+  }
+  keys { R | R | <cis' fis a>1@p | <b e gis>1 | }
+  pad { R | R | R | R | }
+  bs { R | R | R | r2 r4 e,4@p | }
+  kit { R | R | R | r2 ss8@p ss hho4 | }
+}
+
+section A {
+  mar {
+    e''8@mp r cis8 e r a, r4 |
+    e'8 r cis8 e r fis, a r |
+    fis'8 r d8 fis r a, r4 |
+    e'8 r b8 e r gis, b r |
+    e8 r cis8 e r a, r4 |
+    e'8 r cis8 e r a, cis r |
+    d8 r b8 d r fis, a r |
+    gis4 b4 e2 |
+  }
+  keys {
+    <cis' e gis>4.@p <cis e gis>8~ <cis e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis e gis>4. <cis e gis>8~ <cis e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <b d gis>4. <b d gis>8~ <b d gis>2 |
+  }
+  pad { R | R | R | R | R | R | R | R | }
+  bs {
+    a,4.@p a8 e'4 r |
+    fis,4. fis8 cis'4 r |
+    d4. d8 a4 r |
+    e4. e8 b'4 gis4 |
+    a4. a8 e'4 r |
+    fis,4. fis8 cis'4 r |
+    b4. b8 fis'4 r |
+    e,4. e8 b'4 e4 |
+  }
+  kit { <>@p groove groove groove turn groove groove groove turn }
+}
+
+section B {
+  mar {
+    a''4@mp fis8 a r d, r4 |
+    gis4 e8 gis r b, r4 |
+    gis'4 e8 gis r cis, r4 |
+    e8 r cis8 e r a, cis r |
+    a'4 fis8 a r d, r4 |
+    gis4 e8 gis r b, r4 |
+    fis'8 r d8 fis r b, d r |
+    e4 d4 b2 |
+  }
+  keys {
+    <cis' fis a>4.@p <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <b d gis>4. <b d gis>8~ <b d gis>2 |
+  }
+  pad {
+    a'1@mp | b1 | b1 | a2 cis2 |
+    a2 fis2 | b1 | b2 a2 | gis1 |
+  }
+  bs {
+    d4.@mp d8 a4 r |
+    e4. e8 b'4 r |
+    cis4. cis8 gis4 r |
+    fis4. fis8 cis'4 e4 |
+    d4. d8 a4 r |
+    e4. e8 b'4 r |
+    b4. b8 fis'4 r |
+    e,4. e8 b'4 e4 |
+  }
+  kit { <>@mp ride ride ride turn ride ride ride turn }
+}
+
+section C {
+  mar {
+    R | cis''8@p r a8 cis r2 |
+    R | b8 r gis8 b r2 |
+    R | cis8 r a8 cis r2 |
+    b8 r fis8 b r4 d4 | b4 d4 gis2 |
+  }
+  keys {
+    <cis' e a>1@p | <cis e a>1 |
+    <cis fis a>1 | <b e gis>1 |
+    <cis e gis>1 | <cis e a>1 |
+    <d fis a>1 | <b d gis>1 |
+  }
+  pad {
+    a'1@p | cis2. b4 | a1 | b1 |
+    cis1 | a1 | fis2 a2 | b1 |
+  }
+  bs {
+    fis,1@p | fis1 | d'1 | e,1 |
+    a1 | fis1 | b1 | e,2 e'2 |
+  }
+  kit { R | R | R | R | R | R | R | r2 ss8@p ss hho4 | }
+}
+
+section Coda {
+  mar {
+    fis''8@mp r d8 fis r a, r4 |
+    e'8 r b8 e r gis, r4 |
+    fis'8@p r d8 fis r a, r4 |
+    e'4 b4 gis2 |
+    <a e>1 |
+  }
+  keys {
+    <cis' fis a>4.@p <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis fis a>1 | <b d gis>1 | <cis e a>1 |
+  }
+  pad { fis'2@p a2 | b1 | a1 | gis1 | a1 | }
+  bs {
+    d4.@p d8 a4 r |
+    e4. e8 b'4 r |
+    d1 | e,1 | a1 |
+  }
+  kit { <>@p groove turn R | R | R | }
+}
+
+form { ~Intro ~A ~B ~C ~A ~Coda }
+
+score {
+  staff mar
+  staff keys
+  staff pad
+  staff bs
+  staff kit
+}

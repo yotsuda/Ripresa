@@ -8,6 +8,8 @@ film soro-story
   narrator aiden
   seed 42
 
+music "One-Question.lys" license "own piece; MuseScore General sound font, MIT"
+
 scene hook 7s
   show words "4,604 orders." "One question." "How is each region doing?"
   voice "Here are four thousand orders. And one question: how is each region doing?"
@@ -51,7 +53,7 @@ scene months 14s
   do press "enter"
   do type "across region"
   do press "enter"
-  voice "Four short lines, and there's a new table."
+  voice "Four short lines, and there's a new pivot table."
   do type "cell sum(amount)"
   do press "escape"
   do point at "monthly" in preview

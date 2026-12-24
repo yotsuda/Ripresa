@@ -388,10 +388,24 @@ var audioBoard = Model.Build(Parser.Parse(
     "scene close 5s\n  claim \"y\"\n  show title\n  caption \"y\"\n  voice \"bye\"\n  expect title visible\n"));
 var audioPlan = AudioPlanner.Plan(audioBoard, "youtube");
 Assert(audioPlan.Lines.Count == 2 && audioPlan.Lines[1].StartSeconds == 4.3
-    && audioPlan.MusicFile == "bgm.mp3", "audio plan places voice at scene starts");
+    && audioPlan.Music?.File == "bgm.mp3", "audio plan places voice at scene starts");
 var graph = AudioPlanner.FilterGraph(audioPlan, 9);
 Assert(graph.Contains("sidechaincompress") && graph.Contains("loudnorm")
     && graph.Contains("adelay=4300"), "filter graph ducks music and normalises");
+Assert(!AudioPlanner.FilterGraph(audioPlan with { Music = null }, 9).Contains("[music]")
+    && AudioPlanner.FilterGraph(audioPlan with { Lines = [] }, 9).EndsWith("[music]alimiter=limit=0.84:level=0[aout]"),
+    "filter graph with the voice alone, and with the music alone");
+Assert(new Music("a.mp3", 0, 30).Plays(100) == 4 && new Music("a.mp3", 0, 98).Plays(100) == 1
+    && new Music("a.mp3", 0, 300).Plays(100) == 1, "music begins again when it ends, but not for the last seconds");
+Assert(new Music("a.mp3", 0, 30, -20).Gain(true) == -10 && new Music("a.mp3", -3, 30, -10).Gain(false) == -9,
+    "music is brought to its level from how loud it is");
+Music? MusicOf(string clause) => AudioPlanner.Plan(Model.Build(Parser.Parse(
+    $"film demo\n  title \"Demo\"\n{clause}\nscene open 4s\n  show title\n")), null).Music;
+Assert(MusicOf("music \"a.lys\" license \"own, volume 9dB\" volume -3.5dB") is { File: "a.lys", Volume: -3.5 }
+    && MusicOf("music \"a.lys\" license \"own\" volume +2dB")?.Volume == 2
+    && MusicOf("music \"a.lys\" license \"own, volume 9dB\"")?.Volume == 0, "music says its volume");
+Assert(LilySound.Newest(["x-0.4.0-win32-x64", "x-0.20.0-win32-x64", "x-soundfont"]) == "x-0.20.0-win32-x64",
+    "the newest Lily# is taken by its number, not by its letters");
 
 
 var clipTmp = Directory.CreateDirectory(

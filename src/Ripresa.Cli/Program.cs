@@ -260,6 +260,18 @@ switch (args[0])
             var plan = AudioPlanner.Plan(board, format.Name);
             if (plan.HasAudio)
             {
+                // The music first: what is wrong with it is said before the voices, which take long.
+                Music? music = null;
+                if (plan.Music is { } wanted)
+                {
+                    (music, var musicProblem) = wanted.Prepare(Path.GetDirectoryName(Path.GetFullPath(args[1]))!,
+                        Path.GetFullPath(framesDir), Console.WriteLine);
+                    if (music is null)
+                    {
+                        Console.Error.WriteLine($"music \"{wanted.File}\": {musicProblem}");
+                        return 1;
+                    }
+                }
                 var audioInputs = new StringBuilder();
                 var lines = new List<VoiceLine>();
                 var lengths = new List<double>();
@@ -291,19 +303,8 @@ switch (args[0])
                 for (var i = 0; i < settled.Count; i++)
                     Console.WriteLine(FormattableString.Invariant($"voice {settled[i].StartSeconds,6:0.00}s +{lengths[i]:0.00}s \"{settled[i].Text}\""));
                 if (narrator.SpokenBy.Count > 0) Console.WriteLine("spoken by " + string.Join(", ", narrator.SpokenBy));
-                string? musicPath = null;
-                if (plan.MusicFile is { } music)
-                {
-                    var candidate = Path.GetFullPath(Path.Combine(
-                        Path.GetDirectoryName(Path.GetFullPath(args[1]))!, music));
-                    if (File.Exists(candidate))
-                    {
-                        musicPath = candidate;
-                        audioInputs.Append($"-i \"{candidate}\" ");
-                    }
-                    else Console.WriteLine($"warning: music file not found: {music}");
-                }
-                var effective = new AudioPlan(settled, musicPath);
+                if (music is not null) audioInputs.Append($"-i \"{music.File}\" ");
+                var effective = new AudioPlan(settled, music);
                 if (effective.HasAudio)
                 {
                     var graph = AudioPlanner.FilterGraph(effective,
@@ -313,7 +314,7 @@ switch (args[0])
                     // The picture sets the length: narration that ends early must not cut it.
                     audioMap = FormattableString.Invariant($" -map \"[aout]\" -c:a aac -b:a 192k -ar 48000 -ac 2 -t {timeline.TotalSeconds:0.###}");
                     Console.WriteLine($"audio: {lines.Count} narration line(s)" +
-                        (musicPath is not null ? ", music ducked under voice" : "") +
+                        (music is not null ? $", music {Path.GetFileName(plan.Music!.File)}" + (lines.Count > 0 ? " under the voice" : "") : "") +
                         ", loudnorm -16 LUFS");
                 }
             }
@@ -506,8 +507,11 @@ static int Record(string[] args)
             // Everything that is seen but not written in the storyboard. The storyboard itself is
             // left out, or no change of it would leave a scene as it was.
             var storyboard = Path.GetFullPath(file);
+            var soundtrack = AudioPlanner.Plan(board, null).Music is { } music // heard, not filmed
+                ? Path.GetFullPath(Path.Combine(storyboardDir, music.File)) : null;
             var setting = string.Join("\n", "2", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions),
                 Takes.HashFolder(storyboardDir, f => string.Equals(f, storyboard, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(f, soundtrack, StringComparison.OrdinalIgnoreCase)
                     || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
                     || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
             return Recorder.Run(board, storyboardDir, outDir!, film, env,
