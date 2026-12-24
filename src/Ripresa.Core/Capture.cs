@@ -185,7 +185,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     public string Name => "filesystem";
     public static readonly IReadOnlySet<string> KnownActions = new HashSet<string>
     {
-        "open", "select", "go", "type", "press", "point",
+        "open", "select", "go", "type", "press", "point", "click", "choose",
         "copy", "replace", "edit", "vscode.open", "vscode.edit", "vscode.command",
         "web.goto", "web.click", "web.type", "terminal.run",
     };
@@ -243,7 +243,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
             }
             case "select" or "go" or "type":
                 return Hand(step.Gesture);
-            case "press" or "point":
+            case "press" or "point" or "click" or "choose":
                 return new(false, $"{step.Action} needs the real editor: ripresa record --launch");
             case "edit":
                 // Cell edits belong to the product under film (e.g. Soro's grid);

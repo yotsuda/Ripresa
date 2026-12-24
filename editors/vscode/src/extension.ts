@@ -262,7 +262,14 @@ async function replay(planUri: vscode.Uri): Promise<void> {
         if (step.gesture) {
           // The camera starts with the first gesture: what comes before it only sets the scene.
           if (began === undefined) { await roll(step.scene); }
-          if (step.gesture.action === 'point') {
+          if (step.gesture.action === 'click' || step.gesture.action === 'choose') {
+            // The recorder does it, in the window itself.
+            const at = await notTooLate(began!, step.gesture.beats[0]);
+            hand.times.push([at]);
+            ({ ok, message } = await askRecorder(step.index, String(at)));
+            // The product may write what was chosen into the file.
+            if (ok) { await until(Date.now() + 800); await hand.save(); }
+          } else if (step.gesture.action === 'point') {
             // The recorder looks for it; what comes next waits until the viewer has seen it.
             const [from, to] = step.gesture.beats;
             const at = await notTooLate(began!, from);

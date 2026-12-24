@@ -17,7 +17,7 @@ public sealed record TimelineScene(
     string? Claim, string? Caption, string? Show, string? Camera,
     IReadOnlyList<string> Evidence, string? FrameFile = null,
     string? Typing = null, string? ClipFile = null, IReadOnlyList<ShownKey>? Keys = null,
-    IReadOnlyList<Mark>? Marks = null)
+    IReadOnlyList<Mark>? Marks = null, IReadOnlyList<Click>? Clicks = null)
 {
     // The title is drawn by Ripresa; no window shows it.
     public bool IsTitle => Show?.Split(' ')[0] == "title";
@@ -87,16 +87,16 @@ public static class Renderer
                     .Where(c => c.RestText.StartsWith("type") || c.RestText.StartsWith("edit"))
                     .Select(c => c.FirstString).FirstOrDefault(s => s is not null),
                 clipFile, clipFile is null ? null : KeysOf(scene, Path.Combine(framesDirectory!, scene.Name + ".times.json")),
-                clipFile is null ? null : MarksOf(framesDirectory!, scene.Name)));
+                clipFile is null ? null : Kept<Mark>(Mark.FileOf(framesDirectory!, scene.Name)),
+                clipFile is null ? null : Kept<Click>(Click.FileOf(framesDirectory!, scene.Name))));
             clock += seconds;
         }
         return new Timeline(board.Film?.Name ?? "(unnamed)", board.Film?.Title,
             board.Film?.Promise, clock, scenes);
     }
 
-    private static IReadOnlyList<Mark>? MarksOf(string frames, string scene) =>
-        Mark.FileOf(frames, scene) is var file && File.Exists(file)
-            ? JsonSerializer.Deserialize<List<Mark>>(File.ReadAllText(file)) : null;
+    private static IReadOnlyList<T>? Kept<T>(string file) =>
+        File.Exists(file) ? JsonSerializer.Deserialize<List<T>>(File.ReadAllText(file)) : null;
 
     // By the times the editor pressed them at, else the planned ones. A short gap between two shows
     // that the same key was pressed again. Keys that only belong to typing tell the viewer nothing.

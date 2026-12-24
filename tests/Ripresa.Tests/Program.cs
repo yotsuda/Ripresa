@@ -626,9 +626,28 @@ Assert(CameraMove.Shots("wide then push grid", 6) is [_, { At: 3, Zoom: > 1 }] &
     && CameraMove.Shots(null, 6).Count == 1, "wide and hold do not move the camera");
 
 
+// Scenes of the window that follow each other are one picture.
+var joinTmp = Directory.CreateTempSubdirectory("ripresa-join-").FullName;
+foreach (var name in new[] { "a", "b", "c" }) File.WriteAllBytes(Path.Combine(joinTmp, name + ".png"), [0]);
+var joinFilm = Renderer.Compile(Model.Build(Parser.Parse(
+    "scene a 4s\n  camera push editor\nscene b 4s\n  camera hold\nscene c 4s\n  camera wide\nscene end 2s\n  show title\n")), null, joinTmp);
+var joinEncoder = new SceneEncoder(1280, 720, joinTmp, null);
+var joined = Enumerable.Range(0, 3).Select(i => joinEncoder.Filters(i, joinFilm, joinFilm.Scenes[i])).ToList();
+Assert(joined[0].Contains("fade=t=in:st=0:d=0.3") && !joined[0].Contains("fade=t=out") && joined[0].Contains("[z0]")
+    && !joined[1].Contains("d=0.3:alpha=1") && joined[1].Contains("[z0]trim=start_frame=119")
+    && joined[2].Contains("fade=t=out:st=3.7"), "the window fades only before the first and after the last of its scenes");
+Assert(CameraMove.Shots("hold", 4, new(0, 1.45, 0.25, 0.36)) is [{ Zoom: 1.45 }]
+    && CameraMove.Shots("wide", 4, new(3, 1.45, 0.25, 0.36)) is [{ At: 0, Zoom: 1.45 }, { At: 0.3, Zoom: 1 }], "the camera goes on from where it is");
+Directory.Delete(joinTmp, recursive: true);
+
+
 // Pointing: found by the camera when it is time, kept with the clip, drawn by the renderer.
 Assert(Hand("point at \"trend\" in preview") == new Gesture("point", "preview", "trend", 1)
-    && Hand("point at \"trend\"") is { Target: null } && Hand("point \"trend\"") is null, "point is read");
+    && Hand("point at column \"amount\" in preview") == new Gesture("point", "preview", "amount", 1, Column: true)
+    && Hand("point at \"trend\"") is { Target: null, Column: false } && Hand("point \"trend\"") is null, "point is read");
+Assert(Hand("click \"▸\" beside \"2025-02\" in preview") == new Gesture("click", "preview", "▸", 1, Beside: "2025-02")
+    && Hand("choose \"product\" from \"region\"") == new Gesture("choose", null, "product", 1, From: "region")
+    && Hand("choose \"product\"") is null && Hand("click \"\"") is null, "click and choose are read");
 Assert(GestureTiming.Schedule([Hand("point at \"a\"")!, Hand("press \"up\"")!], 9).SelectMany(b => b).SequenceEqual([0.8, 2.6, 2.6]),
     "what is pointed at is looked at for two beats");
 Assert(!Codes("film f\n  format wide 16:9 6s\nscene a 6s\n  do point at \"x\" in preview\n").Any(c => c.StartsWith("ripresa19")),
@@ -640,6 +659,10 @@ var markFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 6s\n  do point
 Assert(markFilm.Scenes[0].Marks is [{ From: 1, To: 3, Place.X: 0.5 }]
     && new SceneEncoder(1280, 720, markTmp, null).Filters(0, markFilm, markFilm.Scenes[0]).Contains("enable='between(t,1,3)'"),
     "a mark is drawn while it is pointed at");
+File.WriteAllText(Click.FileOf(markTmp, "a"), System.Text.Json.JsonSerializer.Serialize(new[] { new Click(2, 0.5, 0.5) }));
+var clickFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 6s\n  do click \"x\"\n")), null, markTmp);
+Assert(clickFilm.Scenes[0].Clicks is [{ At: 2 }]
+    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, clickFilm, clickFilm.Scenes[0]).Contains("enable='between(t,2,"), "a click is shown when it was made");
 Directory.Delete(markTmp, recursive: true);
 
 

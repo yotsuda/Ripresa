@@ -22,7 +22,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // The filters that turn input <index> into [v<index>].
     public string Filters(int index, Timeline timeline, TimelineScene scene)
     {
-        if (scene.ClipFile is not null || scene.FrameFile is not null) return Filmed(index, scene);
+        if (scene.ClipFile is not null || scene.FrameFile is not null) return Filmed(index, timeline, scene);
         if (scene.IsTitle)
             return $"{Ground(index, scene.Seconds, null)}[{index}:v][g{index}]overlay=format=rgb{TitleCard(timeline, scene)}{Out}[v{index}];";
         var fade = $",setsar=1,fps=30,format=yuv420p,fade=t=in:st=0:d=0.4," +
@@ -38,8 +38,18 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // What was really recorded: the window with round corners on a ground of its
     // own and the caption under it, so nothing of the product is covered. The
     // camera moves inside the window. No synthetic cursor.
-    private string Filmed(int index, TimelineScene scene)
+    // Scenes of the window that follow each other are one picture: nothing fades but
+    // what is different, for a moment, and the camera goes on from where it is.
+    private string Filmed(int index, Timeline timeline, TimelineScene scene)
     {
+        const double melt = 0.35;
+        bool IsFilmed(int i) => i >= 0 && i < timeline.Scenes.Count && (timeline.Scenes[i].ClipFile ?? timeline.Scenes[i].FrameFile) is not null;
+        var (goesOn, stays) = (IsFilmed(index - 1), IsFilmed(index + 1));
+        CameraMove.Shot? before = null;
+        for (var i = index; i > 0 && IsFilmed(i - 1); i--)
+            if (i == 1 || !IsFilmed(i - 2))
+                for (var k = i - 1; k < index; k++)
+                    before = CameraMove.Shots(timeline.Scenes[k].Camera, timeline.Scenes[k].Seconds, before)[^1];
         var (x, y, w, h) = Window;
         var frames = Math.Max(1, (int)Math.Round(scene.Seconds * 30));
         var still = scene.ClipFile is null ? $"loop=loop={frames - 1}:size=1:start=0,setpts=N/30/TB," : "";
@@ -52,10 +62,16 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
             // The window's own frame is cut off. Twice the size: the camera moves by less than a pixel.
             $"[{index}:v]{still}crop=iw-6:ih-6:3:3,fps=30,tpad=stop_mode=clone:stop_duration={N(scene.Seconds)}," +
             $"trim=end_frame={frames},setpts=PTS-STARTPTS," +
-            $"scale={w * 2}:{h * 2}:force_original_aspect_ratio=decrease,pad={w * 2}:{h * 2}:(ow-iw)/2:(oh-ih)/2:color=0x181818,setsar=1{Marks(index, scene, w * 2, h * 2)}," +
-            $"{CameraMove.Filter(scene.Camera, scene.Seconds)}:d=1:s={w}x{h}:fps=30,format=rgba[p{index}];" +
-            $"[p{index}][m{index}]alphamerge,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1[w{index}];" +
-            $"[g{index}][w{index}]overlay={x}:{y}:format=rgb{Caption(scene)}{Keys(scene)}{Out}[v{index}];";
+            $"scale={w * 2}:{h * 2}:force_original_aspect_ratio=decrease,pad={w * 2}:{h * 2}:(ow-iw)/2:(oh-ih)/2:color=0x181818,setsar=1{Marks(index, scene, w * 2, h * 2)}{Pointer(index, scene, w * 2, h * 2)}," +
+            $"{CameraMove.Filter(scene.Camera, scene.Seconds, before)}:d=1:s={w}x{h}:fps=30,format=rgba[p{index}];" +
+            $"[p{index}][m{index}]alphamerge" + (goesOn ? "" : ",fade=t=in:st=0:d=0.3:alpha=1") +
+            (stays ? $",split[w{index}][z{index}];" : $",fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1[w{index}];") +
+            // The last picture of the scene before lies over this one and goes away.
+            (goesOn ? $"[z{index - 1}]trim=start_frame={Math.Max(1, (int)Math.Round(timeline.Scenes[index - 1].Seconds * 30)) - 1},setpts=PTS-STARTPTS," +
+                $"loop=loop=-1:size=1,trim=duration={N(melt)},fade=t=out:st=0:d={N(melt)}:alpha=1[y{index}];" : "") +
+            $"[g{index}][w{index}]overlay={x}:{y}:format=rgb" +
+            (goesOn ? $"[u{index}];[u{index}][y{index}]overlay={x}:{y}:format=rgb:eof_action=pass" : "") +
+            $"{Caption(scene)}{Keys(scene)}{Out}[v{index}];";
     }
 
     // What is pointed at stays as it is inside a frame, and the rest of the window
@@ -80,6 +96,48 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         return all.ToString();
     }
 
+    // The mouse: an arrow that goes to where the window was clicked and is there in
+    // time, and a ring at the moment it is pressed. The recording has no pointer of
+    // its own, for nobody's hand was on the mouse.
+    private static string Pointer(int index, TimelineScene scene, int w, int h)
+    {
+        if (scene.Clicks is not { Count: > 0 } clicks) return "";
+        const int size = 124, ring = 200;
+        const double unit = 5.2, ringSeconds = 0.45;
+        string Along(Func<Click, double> place, double first)
+        {
+            var sum = N(first);
+            for (var i = 0; i < clicks.Count; i++)
+            {
+                var part = $"clip((t-{N(clicks[i].At - 0.85)})/0.7,0,1)";
+                sum += $"+({N(place(clicks[i]) - (i == 0 ? first : place(clicks[i - 1])))})*{part}*{part}*(3-2*{part})";
+            }
+            return sum;
+        }
+        // How far a pixel is from the arrow's edge, in its own units; its tip is at 0,0.
+        var (x, y) = ($"(X/{N(unit)}-2)", $"(Y/{N(unit)}-2)");
+        var head = $"max(max(-{x},({x}-{y})*0.707),({y}-16+0.391*{x})*0.931)";
+        var (along, across) = ($"(({x}-5.25)*0.385+({y}-12)*0.923)", $"(({x}-5.25)*0.923-({y}-12)*0.385)");
+        var far = $"min({head},max(abs({across})-1.4,max({along}-5.5,-{along}-3)))";
+        var white = $"'255*clip(0.5-({far})*{N(unit)},0,1)'";
+        var (from, to) = (Math.Max(0, clicks[0].At - 1), Math.Min(scene.Seconds, clicks[^1].At + 1.4));
+        var all = new StringBuilder();
+        foreach (var (click, k) in clicks.Select((c, k) => (c, k)))
+        {
+            var edge = $"abs(hypot(X-{ring / 2},Y-{ring / 2})-14-T*170)";
+            all.Append($"[r{index}_{k}];color=c=black:s={ring}x{ring}:r=30:d={N(ringSeconds)},format=gbrap," +
+                $"geq=r=255:g=196:b=45:a='255*clip(5.5-{edge},0,1)*(1-T/{N(ringSeconds)})',setpts=PTS+{N(click.At)}/TB[o{index}_{k}];" +
+                $"[r{index}_{k}][o{index}_{k}]overlay=x={N(click.X * w - ring / 2)}:y={N(click.Y * h - ring / 2)}:format=auto:eof_action=pass" +
+                $":enable='between(t,{N(click.At)},{N(click.At + ringSeconds)})'");
+        }
+        return all + $"[a{index}];color=c=black:s={size}x{size}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
+            $"geq=r={white}:g={white}:b={white}:a='255*clip(0.5+(1.1-({far}))*{N(unit)},0,1)'," +
+            $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}," +
+            $"fade=t=in:st={N(from)}:d=0.2:alpha=1,fade=t=out:st={N(to - 0.25)}:d=0.25:alpha=1[n{index}];" +
+            $"[a{index}][n{index}]overlay=x='{Along(c => c.X * w, (clicks[0].X - 0.1) * w)}-{N(2 * unit)}'" +
+            $":y='{Along(c => c.Y * h, (clicks[0].Y + 0.2) * h)}-{N(2 * unit)}':format=auto:enable='between(t,{N(from)},{N(to)})'";
+    }
+
     // Where the recorded window stands: as large as it can be with the caption under it.
     private (int X, int Y, int W, int H) Window
     {
@@ -94,7 +152,8 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
 
     // [g<index>]: the ground, with the shadow of the window that stands on it.
     private string Ground(int index, double seconds, (int X, int Y, int W, int H)? window) =>
-        $"gradients=s={width}x{height}:c0=0x2a3f73:c1=0x0c1020:nb_colors=2:x0=0:y0=0:x1={width}:y1={height}:speed=0.00001:r=30:d=0.1," +
+        // An end outside the picture would be put somewhere by chance, elsewhere in every scene.
+        $"gradients=s={width}x{height}:c0=0x2a3f73:c1=0x0c1020:nb_colors=2:x0=0:y0=0:x1={width - 1}:y1={height - 1}:speed=0.00001:r=30:d=0.1," +
         "trim=end_frame=1" + (window is not { } w ? "" :
             $",drawbox=x={w.X - X(3)}:y={w.Y + Y(8)}:w={w.W + X(6)}:h={w.H + Y(6)}:color=black@0.6:t=fill,gblur=sigma={X(14)}") +
         $",loop=loop=-1:size=1,trim=duration={N(seconds)}[g{index}];";

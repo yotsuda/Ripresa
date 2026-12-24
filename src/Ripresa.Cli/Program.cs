@@ -505,7 +505,8 @@ sealed class FilmedEditor(Func<EditorWindow> open) : IScreenshotter, IClipCamera
     public string? Capture(string pngPath) => _window!.Capture(pngPath);
     public string? Start(string clipPath) => _window!.Start(clipPath);
     public string? Stop(DateTimeOffset from, double seconds) => _window!.Stop(from, seconds);
-    public (Place? Place, string? Problem) Find(string text, string? surface) => _window!.Find(text, surface);
+    public (Place? Place, string? Problem) Find(Gesture sought) => _window!.Find(sought);
+    public string? Use(Gesture gesture, Place place) => _window!.Use(gesture, place);
     public void Dispose() => _window?.Dispose();
 }
 

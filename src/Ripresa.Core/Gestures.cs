@@ -5,20 +5,29 @@ namespace Ripresa.Core;
 // What a hand does in the editor while the camera runs:
 //   select "text" | select line "text" | go after "text" | go before "text"
 //   type "text"   | press "ctrl+shift+up" [4 times]
-//   point at "text" [in preview | in editor]
+//   point at [column] "text" [in preview | in editor]
+//   click "text" [beside "text"] [in preview | in editor]
+//   choose "text" from "what the list shows" [in preview | in editor]
 // select and go choose the place; type and press act on the place chosen last
-// in the same scene. point lights up what is written somewhere in the window.
-public sealed record Gesture(string Action, string? Target, string Text, int Times)
+// in the same scene. point lights up what is written somewhere in the window, or
+// the whole column of a table that has it for its name. click and choose use what
+// the product itself draws.
+public sealed record Gesture(string Action, string? Target, string Text, int Times, bool Column = false, string? Beside = null, string? From = null)
 {
     public static readonly IReadOnlySet<string> Actions =
-        new HashSet<string> { "select", "go", "type", "press", "point" };
+        new HashSet<string> { "select", "go", "type", "press", "point", "click", "choose" };
 
     private static readonly Regex Form = new(
         """^(?:(select)(?: (line))?|(go) (after|before)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
 
     private static readonly Regex Pointing = new(
-        """^point at ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
+        """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
 
+    private const string Quoted = "\"((?:[^\"\\\\]|\\\\.)*)\"";
+    private static readonly Regex Using = new($"^(?:click {Quoted}(?: beside {Quoted})?|choose {Quoted} from {Quoted})(?: in (preview|editor))?$");
+
+    // Done with what is seen in the window, not in the text of the file.
+    public bool InWindow => Action is "point" or "click" or "choose";
     public bool ChoosesPlace => Action is "select" or "go";
 
     // The gesture of a `do` clause; null when it is another action, or not
@@ -27,8 +36,15 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     {
         var words = clause.RestText.Trim();
         if (Pointing.Match(words) is { Success: true } p)
-            return Clause.Unquote(p.Groups[1].Value) is { Length: > 0 } thing
-                ? new("point", p.Groups[2].Success ? p.Groups[2].Value : null, thing, 1) : null;
+            return Clause.Unquote(p.Groups[2].Value) is { Length: > 0 } thing
+                ? new("point", p.Groups[3].Success ? p.Groups[3].Value : null, thing, 1, p.Groups[1].Success) : null;
+        if (Using.Match(words) is { Success: true } u)
+        {
+            string? Said(int i) => u.Groups[i].Success ? Clause.Unquote($"\"{u.Groups[i].Value}\"") : null;
+            var used = new Gesture(Said(1) is null ? "choose" : "click", u.Groups[5].Success ? u.Groups[5].Value : null,
+                Said(1) ?? Said(3)!, 1, Beside: Said(2), From: Said(4));
+            return used.Text.Length == 0 || used.Beside == "" || used.From == "" ? null : used;
+        }
         var m = Form.Match(words);
         if (!m.Success || (m.Groups[8].Success && !m.Groups[6].Success)) return null;
         string? Group(int i) => m.Groups[i].Success ? m.Groups[i].Value : null;
@@ -56,9 +72,9 @@ public static class GestureTiming
     private const double Lead = 0.8, Tail = 1.2, Longest = 0.9, Character = 0.15, Pointing = 2;
 
     // In beats: a press or choosing a place is one, a character typed is less, and
-    // what is pointed at is looked at for longer.
+    // what is pointed at or used is looked at for longer.
     private static double Beats(Gesture g) =>
-        g.Action switch { "type" => g.Text.Length * Character, "point" => Pointing, _ => g.Times };
+        g.Action switch { "type" => g.Text.Length * Character, "point" or "click" or "choose" => Pointing, _ => g.Times };
 
     public static double Beat(IReadOnlyList<Gesture> gestures, double sceneSeconds)
     {

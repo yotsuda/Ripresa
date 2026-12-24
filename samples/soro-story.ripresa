@@ -4,7 +4,7 @@ film soro-story
   title "Soro"
   audience "developers who work with CSV files, and their AI"
   promise "Spreadsheets as text, next to your CSV"
-  format narrated 16:9 74s
+  format narrated 16:9 102s
   narrator aiden
   seed 42
 
@@ -29,9 +29,10 @@ scene amount 10s
   do press "enter"
   do type "col amount = qty * price"
   do press "escape"
+  do point at column "amount" in preview
   show table
   caption "One line adds the amount to every order"
-  camera push editor then push table
+  camera push editor then wide
   expect text "  col amount = qty * price" visible
   expect check passes
 
@@ -57,8 +58,43 @@ scene months 15s
   expect text "  cell sum(amount)" visible
   expect check passes
 
+scene ai 9s
+  claim "Nobody has to learn the syntax: an AI writes the book"
+  voice "And you don't have to learn this syntax. Tell your AI what you want to know, and it writes these lines for you."
+  do point at "pivot monthly from orders" in editor
+  show table
+  caption "No syntax to learn. Your AI writes it."
+  camera push editor
+  expect text "pivot monthly from orders" visible
+  expect check passes
+
+scene turn 10s
+  claim "What is chosen over the table is written into the book"
+  voice "Or change it right in the table. Choose product instead of region, and the line in the book changes with it."
+  do point at "Columns" in preview
+  do choose "product" from "region" in preview
+  do point at "across product" in editor
+  do choose "region" from "product" in preview
+  show table
+  caption "Change the table, and the text follows"
+  camera wide
+  expect text "  across region" visible
+  expect check passes
+
+scene orders 8s
+  claim "Every sum opens to the orders it is made of"
+  voice "February was the slowest month. So we open it, and here are the orders behind it."
+  do point at "2025-02" in preview
+  do click "▸" beside "2025-02" in preview
+  show table
+  caption "Open a month to see its orders"
+  camera wide then push table
+  expect check passes
+
 scene chart 9s
   claim "One line of text asks for a chart"
+  do vscode.command "soro.showTable" "{file}" "orders"
+  do vscode.command "soro.showTable" "{file}" "monthly"
   voice "That's a lot of numbers to read, so we ask for a chart."
   do go after "The same as a chart"
   do press "enter"
@@ -112,8 +148,8 @@ scene slip 10s
   camera wide then push diagnostics
   expect diagnostic contains "USD"
 
-scene closing 7s
+scene closing 8s
   claim "Spreadsheets as text, next to your CSV"
-  voice "The data stays in its CSV, and the spreadsheet is just text. That's So-ro."
+  voice "Your data stays in its CSV, the spreadsheet is just text, and your AI can write it. That's So-ro."
   show title
   expect title visible

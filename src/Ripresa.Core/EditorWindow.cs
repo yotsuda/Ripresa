@@ -15,7 +15,9 @@ public interface IClipCamera
     // Keeps the given seconds from `from` on; returns why there is no clip, or null.
     string? Stop(DateTimeOffset from, double seconds);
     // Where something is written in the window, or why it is not found.
-    (Place? Place, string? Problem) Find(string text, string? surface) => (null, "this camera cannot find anything");
+    (Place? Place, string? Problem) Find(Gesture sought) => (null, "this camera cannot find anything");
+    // Clicks it or chooses from it; returns why not, or null.
+    string? Use(Gesture gesture, Place place) => "this camera cannot use anything";
 }
 
 // A VS Code window of its own to film in (Windows): a fresh profile with only
@@ -33,7 +35,8 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
 
     private EditorWindow(Process editor, nint handle, WindowText text) => (_editor, _handle, _text) = (editor, handle, text);
 
-    public (Place? Place, string? Problem) Find(string text, string? surface) => _text.Find(text, surface, TimeSpan.FromSeconds(1));
+    public (Place? Place, string? Problem) Find(Gesture sought) => _text.Find(sought, TimeSpan.FromSeconds(1));
+    public string? Use(Gesture gesture, Place place) => _text.Use(gesture, place);
 
     public static EditorWindow Open(string codeCommand, string profileDir, string workspace,
         string planPath, IEnumerable<string> extensions)

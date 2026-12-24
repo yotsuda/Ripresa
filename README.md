@@ -81,7 +81,7 @@ Ripresa（リプレーザ）はイタリア語で「撮影」「再開・撮り�
   撮り直すべき場面だけを出す。`ripresa verify <file> --baseline
   <events.jsonl>` は古ければ終了コード 1 (CI で動画の鮮度を守れる)。
   shoot は storyboard.sha256 も書くので、絵コンテ自体の変更も分かる。
-- 操作の録画 (Windows): `do select` / `go` / `type` / `press` / `point` のある場面は
+- 操作の録画 (Windows): `do select` / `go` / `type` / `press` / `point` / `click` / `choose` のある場面は
   `ripresa record <file> --out <dir> --extension <製品の拡張の id か .vsix>` で
   実際の VS Code の窓だけを録画する。窓は専用のプロファイルとホームで開き、
   終わると閉じる。キーは送らず、そのキーに割り当てられたコマンドを実行する。

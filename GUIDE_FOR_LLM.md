@@ -58,9 +58,16 @@ scene <name> <seconds>s
 - `do point at "trend" in preview` lights up what is written there and darkens
   the rest for about two seconds: a tab that has just appeared, a finding. The
   text is seen once in the `preview` (or `editor`); part of a longer one will do.
+  `do point at column "amount" in preview` lights up a whole column of a table,
+  from its name down.
+- `do click "▸" beside "2025-02" in preview` presses the mouse on what the
+  product draws; `beside` tells which one when there are many.
+  `do choose "product" from "region" in preview` takes `product` in the list that
+  shows `region` now. The film shows the pointer going there.
 - `camera push editor then push table` moves inside the recorded window, the
   moves spread evenly over the scene; `wide` shows all of it. `editor` is its
   left half, `table`, `diagnostics` (upper) and `chart` (lower) its right one.
+  A scene begins where the camera was at the end of the one before.
 - A command that shows what was typed comes after the line is complete: the
   product needs a moment to know of it.
 - A scene with `show title` and no `do` is a card with the film's title and the

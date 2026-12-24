@@ -6,8 +6,8 @@ namespace Ripresa.Core;
 // other, spread evenly over the scene.
 //   camera push editor then push table   camera wide then push diagnostics
 // `push` goes closer to a surface, `wide` and `pull` show the whole window,
-// anything else (hold, follow) leaves the camera where it is. A scene begins
-// with the whole window.
+// anything else (hold, follow) leaves the camera where it is. The first scene
+// begins with the whole window, the next ones where the one before ended.
 public static class CameraMove
 {
     private const double Closer = 1.45, MoveSeconds = 1.1, First = 0.3;
@@ -15,9 +15,9 @@ public static class CameraMove
     // From second At on: the zoom and the point it is centred on, as a part of the window.
     public sealed record Shot(double At, double Zoom, double X, double Y);
 
-    public static IReadOnlyList<Shot> Shots(string? camera, double seconds)
+    public static IReadOnlyList<Shot> Shots(string? camera, double seconds, Shot? before = null)
     {
-        var shots = new List<Shot> { new(0, 1, 0.5, 0.5) };
+        var shots = new List<Shot> { before is null ? new(0, 1, 0.5, 0.5) : before with { At = 0 } };
         var moves = (camera ?? "").Split(" then ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < moves.Length; i++)
         {
@@ -46,9 +46,9 @@ public static class CameraMove
     };
 
     // The beginning of a zoompan filter; the caller adds its size.
-    public static string Filter(string? camera, double seconds)
+    public static string Filter(string? camera, double seconds, Shot? before = null)
     {
-        var shots = Shots(camera, seconds);
+        var shots = Shots(camera, seconds, before);
         string Along(Func<Shot, double> value)
         {
             var sum = N(value(shots[0]));
