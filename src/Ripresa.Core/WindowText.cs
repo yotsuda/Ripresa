@@ -59,6 +59,25 @@ public sealed class WindowText(int port)
         return null;
     }).GetAwaiter().GetResult();
 
+    public Place? Caret()
+    {
+        try
+        {
+            var found = Task.Run(async () => await Evaluate(Page(JsonNode.Parse(await Http.GetStringAsync($"http://127.0.0.1:{port}/json/list"))!.AsArray()), """
+                (() => {
+                  const editors = [...document.querySelectorAll('.monaco-editor')].filter(e => e.checkVisibility());
+                  const editor = editors.find(e => e.classList.contains('focused')) || editors[0];
+                  const caret = editor?.querySelector('.cursors-layer .cursor')?.getBoundingClientRect();
+                  if (!caret?.height) return { w: 0 };
+                  const left = editor.querySelector('.view-lines').getBoundingClientRect().left;
+                  return { x: left / innerWidth, y: caret.top / innerHeight, w: Math.max(caret.right - left, 1) / innerWidth, h: caret.height / innerHeight };
+                })()
+                """)).GetAwaiter().GetResult();
+            return (double)found["w"]! == 0 ? null : new((double)found["x"]!, (double)found["y"]!, (double)found["w"]!, (double)found["h"]!);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or WebSocketException or OperationCanceledException) { return null; }
+    }
+
     private static string Of(JsonNode? target, string name) => (string?)target?[name] ?? "";
     private static string Page(JsonArray targets) =>
         Of(targets.FirstOrDefault(t => Of(t, "type") == "page" && Of(t, "url").Contains("workbench"))

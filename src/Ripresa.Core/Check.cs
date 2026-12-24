@@ -23,7 +23,7 @@ public static class Check
         @"(?i)最速|最強|世界初|No\.?\s?1|fastest|best-in-class|#1\b");
 
     private static readonly string[] KnownShows =
-        ["grid", "preview", "diagnostics", "title", "terminal", "browser", "editor", "chart", "table"];
+        ["grid", "preview", "diagnostics", "title", "terminal", "browser", "editor", "chart", "table", "words"];
     private static readonly string[] KnownCameraMoves =
         ["wide", "push", "hold", "follow", "pull", "then"];
     private static readonly Regex KnownExpect = new(
@@ -72,6 +72,10 @@ public static class Check
                 if (!KnownShows.Any(k => show.RestText.Contains(k)))
                     diags.Add(At(show.Node, "ripresa143", Severity.Warning,
                         $"Unknown show target '{show.RestText}'. Known: {string.Join(", ", KnownShows)}."));
+
+            foreach (var show in scene.FindAll("show"))
+                if (show.RestText.Split(' ')[0] == "words" && show.Strings.All(string.IsNullOrWhiteSpace))
+                    diags.Add(At(show.Node, "ripresa154", Severity.Error, "Which words? Write show words \"One question.\" \"How is each region doing?\"; each is shown by itself, one after the other."));
 
             foreach (var camera in scene.FindAll("camera"))
             {

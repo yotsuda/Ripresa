@@ -506,7 +506,7 @@ static int Record(string[] args)
             // Everything that is seen but not written in the storyboard. The storyboard itself is
             // left out, or no change of it would leave a scene as it was.
             var storyboard = Path.GetFullPath(file);
-            var setting = string.Join("\n", "1", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions),
+            var setting = string.Join("\n", "2", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions),
                 Takes.HashFolder(storyboardDir, f => string.Equals(f, storyboard, StringComparison.OrdinalIgnoreCase)
                     || Path.GetRelativePath(storyboardDir, f).Split('\\', '/').Contains(Outputs.FolderName)
                     || f.StartsWith(outDir! + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
@@ -532,6 +532,7 @@ sealed class FilmedEditor(Func<EditorWindow> open) : IScreenshotter, IClipCamera
     public string? Stop(DateTimeOffset from, double seconds) => _window!.Stop(from, seconds);
     public (Place? Place, string? Problem) Find(Gesture sought) => _window!.Find(sought);
     public string? Use(Gesture gesture, Place place) => _window!.Use(gesture, place);
+    public Place? Caret() => _window!.Caret();
     public void Dispose() => _window?.Dispose();
 }
 

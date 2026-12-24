@@ -21,12 +21,12 @@ scene <name> <seconds>s
   [only <format> | except <format>]
   claim "<what this scene asserts>"
   do <action> "<path or text>" ...
-  show <grid|preview|diagnostics|title|terminal|browser|editor|chart|table>
+  show <grid|preview|diagnostics|title|terminal|browser|editor|chart|table|words "..." ...>
   voice "<one sentence said aloud, in formats that are not silent>"
   caption "<short; readable in the scene's seconds>"
   expect <check passes | diagnostic contains "..." | rows > N |
           title visible | recalculated < total>
-  camera <wide|push|hold|follow|pull> [surface]
+  camera <wide|push|hold|follow|pull> [surface] [then <move>]...
 ```
 
 ## Rules the check enforces (write to satisfy them first time)
@@ -64,12 +64,19 @@ scene <name> <seconds>s
   product draws; `beside` tells which one when there are many.
   `do choose "product" from "region" in preview` takes `product` in the list that
   shows `region` now. The film shows the pointer going there.
+- `camera follow` goes close to what is written, pointed at or clicked, just before
+  it happens, and shows the whole window again when nothing comes for a while. Take
+  it for most scenes with gestures; `wide` for those that go to and fro between the
+  text and the product, or the viewer gets dizzy.
 - `camera push editor then push table` moves inside the recorded window, the
   moves spread evenly over the scene; `wide` shows all of it. `editor` is its
   left half, `table`, `diagnostics` (upper) and `chart` (lower) its right one.
   A scene begins where the camera was at the end of the one before.
 - A command that shows what was typed comes after the line is complete: the
   product needs a moment to know of it.
+- `show words "4,604 orders." "One question."` shows each text by itself, large, in
+  equal parts of the scene, and nothing of the window. Two or three short ones make
+  a beginning: what the viewer has, and what they want to know.
 - A scene with `show title` and no `do` is a card with the film's title and the
   scene's claim.
 - Scene durations sum to each format's budget, counting only/except.
@@ -77,7 +84,8 @@ scene <name> <seconds>s
 
 ## Writing a good storyboard
 
-- First scene is the hook: the product doing its best thing, not a logo.
+- First scene is the hook: the viewer's own question in a few large words
+  (`show words`), or the product doing its best thing; not a logo.
 - One claim per scene. If a scene needs two claims, split it.
 - Prefer the reuse scene: last time's artifact placed beside new data.
 - End on the promise, restated as the title card.

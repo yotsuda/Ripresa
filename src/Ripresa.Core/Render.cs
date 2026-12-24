@@ -17,7 +17,8 @@ public sealed record TimelineScene(
     string? Claim, string? Caption, string? Show, string? Camera,
     IReadOnlyList<string> Evidence, string? FrameFile = null,
     string? Typing = null, string? ClipFile = null, IReadOnlyList<ShownKey>? Keys = null,
-    IReadOnlyList<Mark>? Marks = null, IReadOnlyList<Click>? Clicks = null)
+    IReadOnlyList<Mark>? Marks = null, IReadOnlyList<Click>? Clicks = null,
+    IReadOnlyList<Hand>? Hands = null, IReadOnlyList<string>? Words = null)
 {
     // The title is drawn by Ripresa; no window shows it.
     public bool IsTitle => Show?.Split(' ')[0] == "title";
@@ -64,8 +65,10 @@ public static class Renderer
                 .ToList();
             string? frameFile = null;
             string? clipFile = null;
-            // `show title` alone is Ripresa's own card; what the window showed then is the scene before.
-            var card = scene.Find("show")?.RestText.Trim() == "title" && !scene.FindAll("do").Any();
+            // `show title` alone is Ripresa's own card, and `show words` is one always; what the
+            // window showed then is the scene before.
+            var words = scene.Find("show") is { } said && said.RestText.Split(' ')[0] == "words" ? said.Strings : null;
+            var card = words is not null || scene.Find("show")?.RestText.Trim() == "title" && !scene.FindAll("do").Any();
             if (framesDirectory is not null && !card)
             {
                 // A recorded clip wins over a still: it carries the real
@@ -88,7 +91,8 @@ public static class Renderer
                     .Select(c => c.FirstString).FirstOrDefault(s => s is not null),
                 clipFile, clipFile is null ? null : KeysOf(scene, Path.Combine(framesDirectory!, scene.Name + ".times.json")),
                 clipFile is null ? null : Kept<Mark>(Mark.FileOf(framesDirectory!, scene.Name)),
-                clipFile is null ? null : Kept<Click>(Click.FileOf(framesDirectory!, scene.Name))));
+                clipFile is null ? null : Kept<Click>(Click.FileOf(framesDirectory!, scene.Name)),
+                clipFile is null ? null : Kept<Hand>(Hand.FileOf(framesDirectory!, scene.Name)), words));
             clock += seconds;
         }
         return new Timeline(board.Film?.Name ?? "(unnamed)", board.Film?.Title,
@@ -152,6 +156,12 @@ public static class Renderer
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" " +
                   $"viewBox=\"0 0 {width} {height}\" font-family=\"sans-serif\">");
         Box(0, 0, 1280, 720, "#101418");
+        if (scene.Words is { } said)
+        {
+            foreach (var (text, i) in said.Select((text, i) => (text, i)))
+                Text(text, 90, 1100, "#f2f5f8", 640, 360 + (i - (said.Count - 1) / 2.0) * 110, bold: true);
+            return sb.Append("</svg>").ToString();
+        }
         if (scene.IsTitle)
         {
             Text(timeline.Title ?? timeline.Film, 110, 1040, "#f2f5f8", 640, 280, bold: true);

@@ -16,6 +16,8 @@ public interface IClipCamera
     string? Stop(DateTimeOffset from, double seconds);
     // Where something is written in the window, or why it is not found.
     (Place? Place, string? Problem) Find(Gesture sought) => (null, "this camera cannot find anything");
+    // The line that is written in, up to the caret; null when there is none.
+    Place? Caret() => null;
     // Clicks it or chooses from it; returns why not, or null.
     string? Use(Gesture gesture, Place place) => "this camera cannot use anything";
 }
@@ -37,6 +39,11 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
 
     public (Place? Place, string? Problem) Find(Gesture sought) => _text.Find(sought, TimeSpan.FromSeconds(1));
     public string? Use(Gesture gesture, Place place) => _text.Use(gesture, place);
+    public Place? Caret() => _text.Caret();
+
+    // The window is drawn finer than the screen is, and may be larger than it: the camera
+    // goes close, and the letters stay sharp. It has room for as much as 1280x720 have.
+    private const double Fineness = 2.25;
 
     public static EditorWindow Open(string codeCommand, string profileDir, string workspace,
         string planPath, IEnumerable<string> extensions)
@@ -53,7 +60,7 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         var start = new ProcessStartInfo(CodeExecutable(codeCommand))
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in new[] { "--user-data-dir", Path.Combine(profileDir, "user-data"), "--extensions-dir", extensionsDir,
-            $"--remote-debugging-port={port}",
+            $"--remote-debugging-port={port}", $"--force-device-scale-factor={Fineness.ToString(CultureInfo.InvariantCulture)}",
             // A window behind another one is drawn all the same.
             "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--new-window", workspace })
@@ -78,7 +85,10 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
             if (editor.HasExited) throw new InvalidOperationException($"VS Code ended at once ({editor.ExitCode})");
             if (editor.MainWindowHandle == 0) continue;
             ShowWindow(editor.MainWindowHandle, 1);
-            SetWindowPos(editor.MainWindowHandle, 0, 100, 80, 1280, 720, 0x14); // no other order, no activation
+            // In real pixels, whatever the screen's own scale is.
+            var scaled = SetThreadDpiAwarenessContext(-4);
+            SetWindowPos(editor.MainWindowHandle, 0, 100, 80, (int)(1280 * Fineness), (int)(720 * Fineness), 0x14); // no other order, no activation
+            SetThreadDpiAwarenessContext(scaled);
             return new EditorWindow(editor, editor.MainWindowHandle, new WindowText(port));
         }
         editor.Kill(entireProcessTree: true);
@@ -236,6 +246,7 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         _editor.Dispose();
     }
 
+    [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }

@@ -4,17 +4,21 @@ film soro-story
   title "Soro"
   audience "developers who work with CSV files, and their AI"
   promise "Spreadsheets as text, next to your CSV"
-  format narrated 16:9 102s
+  format narrated 16:9 104s
   narrator aiden
   seed 42
 
-scene question 8s
+scene hook 7s
+  show words "4,604 orders." "One question." "How is each region doing?"
+  voice "Here are four thousand orders. And one question: how is each region doing?"
+
+scene question 5s
   claim "The orders are a plain CSV file, shown as a table"
   do open "demo-soro/orders.csv"
   do vscode.command "soro.openGrid"
-  voice "Here are four thousand orders, in a plain CSV file. And one question: how is each region doing?"
+  voice "They're in a plain CSV file. So-ro opens it as a table."
   show table
-  caption "4,604 orders. How is each region doing?"
+  caption "A plain CSV file, as a table"
   camera wide then push table
   expect rows > 4000
 
@@ -32,11 +36,11 @@ scene amount 10s
   do point at column "amount" in preview
   show table
   caption "One line adds the amount to every order"
-  camera push editor then wide
+  camera follow
   expect text "  col amount = qty * price" visible
   expect check passes
 
-scene months 15s
+scene months 14s
   claim "Four lines add the amounts up by month and region"
   voice "Next, we add those amounts up, by month, and by region."
   do go after "Each region, month by month"
@@ -54,7 +58,7 @@ scene months 15s
   do vscode.command "soro.showTable" "{file}" "monthly"
   show table
   caption "Add them up by month and region"
-  camera push editor then wide then hold
+  camera follow
   expect text "  cell sum(amount)" visible
   expect check passes
 
@@ -77,7 +81,7 @@ scene turn 10s
   do choose "region" from "product" in preview
   show table
   caption "Change the table, and the text follows"
-  camera wide
+  camera push table then wide then hold
   expect text "  across region" visible
   expect check passes
 
@@ -88,7 +92,7 @@ scene orders 8s
   do click "▸" beside "2025-02" in preview
   show table
   caption "Open a month to see its orders"
-  camera wide then push table
+  camera follow
   expect check passes
 
 scene chart 9s
@@ -103,7 +107,7 @@ scene chart 9s
   do point at "trend" in preview
   show table
   caption "Too many numbers? Ask for a chart"
-  camera push editor then wide
+  camera follow
   expect text "chart trend from monthly" visible
   expect check passes
 
@@ -135,7 +139,7 @@ scene look 7s
   expect text "colors night" visible
   expect check passes
 
-scene slip 10s
+scene slip 9s
   claim "Dollars and plain numbers cannot be added"
   voice "And if we slip, and add pieces to dollars, So-ro doesn't guess. It says what's wrong, and where."
   do vscode.command "soro.showTable" "{file}" "orders"
@@ -145,7 +149,7 @@ scene slip 10s
   do point at "cannot add a number in USD" in preview
   show diagnostics
   caption "Dollars + pieces? Soro stops you"
-  camera wide then push diagnostics
+  camera follow
   expect diagnostic contains "USD"
 
 scene closing 8s

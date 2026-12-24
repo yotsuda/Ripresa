@@ -11,6 +11,8 @@ public sealed record Clause(string Keyword, IReadOnlyList<SyntaxNode> Tokens, Sy
     public string? FirstString => Tokens.FirstOrDefault(t => t.Kind == SyntaxKind.StringLiteral)
         ?.TokenText is { } text ? Unquote(text) : null;
 
+    public IReadOnlyList<string> Strings => Tokens.Where(t => t.Kind == SyntaxKind.StringLiteral).Select(t => Unquote(t.TokenText!)).ToList();
+
     // The text a string literal stands for: \" is a quote and \\ a backslash;
     // any other backslash is itself (a Windows path reads as it is written).
     public static string Unquote(string literal)

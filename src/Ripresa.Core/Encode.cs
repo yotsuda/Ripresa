@@ -23,6 +23,8 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     {
         var scene = timeline.Scenes[index];
         if (IsFilmed(timeline, index)) return Filmed(index, timeline, scene, melting: false);
+        if (scene.Words is { } words)
+            return $"{Ground(scene.Seconds, null)}[0:v][g]overlay=format=rgb{Words(words, scene.Seconds)}{Out}[v]";
         if (scene.IsTitle)
             return $"{Ground(scene.Seconds, null)}[0:v][g]overlay=format=rgb{TitleCard(timeline, scene)}{Out}[v]";
         var fade = $",setsar=1,fps=30,format=yuv420p,fade=t=in:st=0:d=0.4," +
@@ -63,13 +65,18 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         for (var i = index; i > 0 && IsFilmed(timeline, i - 1); i--)
             if (i == 1 || !IsFilmed(timeline, i - 2))
                 for (var k = i - 1; k < index; k++)
-                    before = CameraMove.Shots(timeline.Scenes[k].Camera, timeline.Scenes[k].Seconds, before)[^1];
+                    before = CameraMove.Shots(timeline.Scenes[k], before)[^1];
         var (x, y, w, h) = Window;
         var frames = Frames(scene);
         var still = scene.ClipFile is null ? $"loop=loop={frames - 1}:size=1:start=0,setpts=N/30/TB," : "";
         const int r = 14;
         var radius = X(r);
-        return Ground(scene.Seconds, Window) +
+        // The shadow comes and goes with the window.
+        var ground = goesOn && stays ? Ground(scene.Seconds, Window)
+            : Ground(scene.Seconds, null, "g0") + Ground(scene.Seconds, Window, "g1") + "[g1]format=rgba" +
+              (goesOn ? "" : ",fade=t=in:st=0.1:d=0.4:alpha=1") +
+              (stays ? "" : $",fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1") + "[g2];[g0][g2]overlay=format=rgb[g];";
+        return ground +
             $"color=c=black:s={w}x{h}:r=30:d=0.1,format=gray,trim=end_frame=1,geq=lum='255*clip({radius}+0.5-hypot(" +
             $"max(max({radius}-X,X-(W-1-{radius})),0),max(max({radius}-Y,Y-(H-1-{radius})),0)),0,1)'," +
             $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}[m];" +
@@ -77,12 +84,13 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
             $"[0:v]{still}crop=iw-6:ih-6:3:3,fps=30,tpad=stop_mode=clone:stop_duration={N(scene.Seconds)}," +
             $"trim=end_frame={frames},setpts=PTS-STARTPTS," +
             $"scale={w * 2}:{h * 2}:force_original_aspect_ratio=decrease,pad={w * 2}:{h * 2}:(ow-iw)/2:(oh-ih)/2:color=0x181818,setsar=1{Marks(scene, w * 2, h * 2)}{Pointer(scene, w * 2, h * 2)}," +
-            $"{CameraMove.Filter(scene.Camera, scene.Seconds, before)}:d=1:s={w}x{h}:fps=30,format=rgba[p];" +
+            $"{CameraMove.Filter(scene, before)}:d=1:s={w}x{h}:fps=30,format=rgba[p];" +
             $"[p][m]alphamerge" + (goesOn ? "" : ",fade=t=in:st=0:d=0.3:alpha=1") +
             (!stays ? $",fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1[w];"
                 : melting ? "[w];" : $",split[w][z];[z]trim=start_frame={frames - 1}[last];") +
             (melting ? $"[1:v]format=rgba,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration={N(Melt)},fade=t=out:st=0:d={N(Melt)}:alpha=1[y];" : "") +
-            $"[g][w]overlay={x}:{y}:format=rgb" +
+            // The first one comes up from a little below.
+            $"[g][w]overlay={x}:{(goesOn ? y.ToString() : $"'{y}+{Y(60)}*pow(1-min(t/0.6,1),3)'")}:format=rgb" +
             (melting ? $"[u];[u][y]overlay={x}:{y}:format=rgb:eof_action=pass" : "") +
             $"{Caption(scene)}{Keys(scene)}{Out}[v]";
     }
@@ -164,12 +172,12 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     }
 
     // [g]: the ground, with the shadow of the window that stands on it.
-    private string Ground(double seconds, (int X, int Y, int W, int H)? window) =>
+    private string Ground(double seconds, (int X, int Y, int W, int H)? window, string name = "g") =>
         // An end outside the picture would be put somewhere by chance, elsewhere in every scene.
-        $"gradients=s={width}x{height}:c0=0x2a3f73:c1=0x0c1020:nb_colors=2:x0=0:y0=0:x1={width - 1}:y1={height - 1}:speed=0.00001:r=30:d=0.1," +
+        $"gradients=s={width}x{height}:c0=0x4a45c4:c1=0x1f2f7a:c2=0x0a1024:nb_colors=3:x0=0:y0=0:x1={width - 1}:y1={height - 1}:speed=0.00001:r=30:d=0.1," +
         "trim=end_frame=1" + (window is not { } w ? "" :
             $",drawbox=x={w.X - X(3)}:y={w.Y + Y(8)}:w={w.W + X(6)}:h={w.H + Y(6)}:color=black@0.6:t=fill,gblur=sigma={X(14)}") +
-        $",loop=loop=-1:size=1,trim=duration={N(seconds)}[g];";
+        $",loop=loop=-1:size=1,trim=duration={N(seconds)}[{name}];";
 
     private int X(double x) => (int)Math.Round(x * width / 1280);
     private int Y(double y) => (int)Math.Round(y * height / 720);
@@ -180,7 +188,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // Text goes through a file, so no character of it needs escaping. It is
     // made smaller when it would be wider than its place.
     private string Text(string text, double maxSize, double maxWidth, string color, string x, int centerY,
-        string more = "")
+        string more = "", string rise = "")
     {
         // Named by what it says, so that the same filters mean the same picture.
         var file = Path.GetFullPath(Path.Combine(textDirectory, $"text-{Freshness.StoryboardHash(text)[..12]}.txt"));
@@ -188,7 +196,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         var face = text.All(c => c < 0x250 || c is >= '\u2010' and <= '\u2026' or >= '←' and <= '↓') ? latinFontFile ?? fontFile : fontFile;
         var font = face is null ? "" : $":fontfile={FilterPath(face)}";
         return $",drawtext=textfile={FilterPath(file)}{font}:expansion=none" +
-               $":fontsize={FitSize(text, maxSize, maxWidth)}:fontcolor={color}:x={x}:y={centerY}-text_h/2{more}";
+               $":fontsize={FitSize(text, maxSize, maxWidth)}:fontcolor={color}:x={x}:y='{centerY}-text_h/2{rise}'{more}";
     }
 
     private string CaptionBand(TimelineScene scene) => scene.Caption is not { } caption ? ""
@@ -212,6 +220,19 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         : Box(140, 470, 1000, 64, "black@0.85") +
           Text(typing, 34, X(940), "0x7ee787", X(170).ToString(), Y(502),
               $":alpha='min(t/{N(Math.Max(0.1, scene.Seconds * 0.7))},1)'");
+
+    // Words large on the ground, each by itself, coming up as it appears.
+    private string Words(IReadOnlyList<string> words, double seconds)
+    {
+        var each = seconds / words.Count;
+        return string.Concat(words.Select((text, i) =>
+        {
+            var (from, to) = (N(i * each), N((i + 1) * each));
+            return Text(text, X(104), X(1120), "white", "(w-text_w)/2", height / 2,
+                $":alpha='clip(min((t-{from})/0.25,({to}-t)/0.2),0,1)':enable='between(t,{from},{to})'",
+                $"+{Y(46)}*pow(1-clip((t-{from})/0.4,0,1),3)");
+        }));
+    }
 
     // The film's own card: its title and, under it, what the scene says.
     private string TitleCard(Timeline timeline, TimelineScene scene) =>

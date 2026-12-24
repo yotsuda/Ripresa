@@ -81,6 +81,12 @@ public sealed record Click(double At, double X, double Y)
     public static string FileOf(string frames, string scene) => Path.Combine(frames, scene + ".clicks.json");
 }
 
+// Where the hand writes: the line it is in, up to the caret, and from when to when.
+public sealed record Hand(double From, double To, Place Place)
+{
+    public static string FileOf(string frames, string scene) => Path.Combine(frames, scene + ".hands.json");
+}
+
 public static class Recorder
 {
     // Marker protocol directory layout:
@@ -88,6 +94,7 @@ public static class Recorder
     //   sandbox/                the workspace the editor opens
     //   markers/step-<n>.request  extension: do or observe step n
     //   markers/step-<n>.result   recorder: { ok, message } from the adapter
+    //   markers/step-<n>.hand   extension: the hand has chosen a place or typed, from when to when
     //   markers/<scene>.roll    extension: film from here (a scene with gestures)
     //   markers/<scene>.rolling recorder: the camera runs
     //   markers/<scene>.ready   extension: scene is on screen; for one filmed, the
@@ -98,6 +105,7 @@ public static class Recorder
     //   frames/<scene>.png|.mp4  the screenshots and clips
     //   frames/<scene>.times.json  extension: when each gesture really happened
     //   frames/<scene>.marks.json  where what is pointed at was, and when
+    //   frames/<scene>.hands.json  where was written, and when
     //   frames/<scene>.clicks.json where the mouse was pressed, and when
     //   frames/<scene>.take.json   what they were made from (Takes.cs)
     //   events.jsonl            written by the extension; here again when only some
@@ -143,9 +151,11 @@ public static class Recorder
         var answered = new HashSet<int>();
         var marks = new List<Mark>();                // of the scene being filmed
         var clicks = new List<Click>();
+        var hands = new List<Hand>();
+        var handsSeen = new HashSet<int>();
         void Forget(string scene)
         {
-            foreach (var file in new[] { Mark.FileOf(frames, scene), Click.FileOf(frames, scene), Path.Combine(frames, scene + ".times.json") })
+            foreach (var file in new[] { Mark.FileOf(frames, scene), Click.FileOf(frames, scene), Hand.FileOf(frames, scene), Path.Combine(frames, scene + ".times.json") })
                 File.Delete(file);
         }
         StepResult InWindow(CaptureStep step)
@@ -193,6 +203,16 @@ public static class Recorder
             }
             // The editor cannot observe the product; the adapter can. It works on
             // the sandbox the editor has open, so both see the same files.
+            foreach (var step in plan.Steps.Where(s => s.Scene == filming && s.Gesture is { InWindow: false } && !handsSeen.Contains(s.Index)))
+            {
+                var hand = Path.Combine(markers, $"step-{step.Index}.hand");
+                if (!File.Exists(hand)) continue;
+                handsSeen.Add(step.Index);
+                // Only the camera goes by it: a take without it is as good.
+                if (JsonSerializer.Deserialize<double[]>(File.ReadAllText(hand)) is not [var from, var to] || camera?.Caret() is not { } line) continue;
+                hands.Add(new(from, to, line));
+                File.WriteAllText(Hand.FileOf(frames, step.Scene), JsonSerializer.Serialize(hands));
+            }
             foreach (var step in plan.Steps)
             {
                 if (answered.Contains(step.Index)) continue;
@@ -221,6 +241,7 @@ public static class Recorder
                     filming = scene;
                     marks.Clear();
                     clicks.Clear();
+                    hands.Clear();
                     Forget(scene);
                     File.WriteAllText(Path.Combine(markers, scene + ".rolling"), "ok");
                 }

@@ -664,6 +664,17 @@ Assert(CameraMove.Shots("wide then push grid", 6) is [_, { At: 3, Zoom: > 1 }] &
     && CameraMove.Shots(null, 6).Count == 1, "wide and hold do not move the camera");
 
 
+// The camera follows what is done, and shows the whole window when nothing is.
+var followed = new TimelineScene("a", 0, 12, null, null, null, "follow", [],
+    Hands: [new(1, 1, new(0.06, 0.2, 0.2, 0.03)), new(1.8, 3, new(0.06, 0.23, 0.3, 0.03))], Marks: [new(8, 10, new(0.8, 0.3, 0.1, 0.6))]);
+Assert(CameraMove.Shots(followed) is [{ Zoom: 1 }, { At: 0.3, Zoom: 2, X: 0.25 }, { At: 3.5, Zoom: 1 }], "the camera goes to what is written, and back");
+Assert(CameraMove.Shots(followed with { Marks = [new(8, 10, new(0.8, 0.1, 0.1, 0.05))] }).Skip(3).ToList() is [{ At: 7.3, Zoom: 2, X: 0.75, Y: 0.25 }, { At: 10.5, Zoom: 1 }], "the camera is there when something is pointed at");
+
+// Words by themselves.
+var wordsFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 4s\n  show words \"One.\" \"Two.\"\n")));
+Assert(wordsFilm.Scenes[0].Words is ["One.", "Two."] && new SceneEncoder(1280, 720, Path.GetTempPath(), null).Filters(0, wordsFilm).Contains("between(t,2,4)")
+    && Codes("scene a 4s\n  show words\n").Contains("ripresa154"), "words are shown one after the other");
+
 // Scenes of the window that follow each other are one picture.
 var joinTmp = Directory.CreateTempSubdirectory("ripresa-join-").FullName;
 foreach (var name in new[] { "a", "b", "c" }) File.WriteAllBytes(Path.Combine(joinTmp, name + ".png"), [0]);

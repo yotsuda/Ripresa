@@ -309,6 +309,11 @@ async function replay(planUri: vscode.Uri): Promise<void> {
             if (ok) { await until(Date.now() + (to - from) * 1000); }
           } else {
             message = await hand.perform(step.gesture, began!);
+            // The camera of the film may go there: the recorder sees where it is.
+            if (step.gesture.action !== 'press') {
+              const times = hand.times[hand.times.length - 1];
+              await mark(`step-${step.index}.hand`, JSON.stringify([times[0], times[times.length - 1]]));
+            }
             await hand.save();
           }
         } else if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
