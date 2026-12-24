@@ -89,7 +89,7 @@ public static class Renderer
                 scene.FindAll("do")
                     .Where(c => c.RestText.StartsWith("type") || c.RestText.StartsWith("edit"))
                     .Select(c => c.FirstString).FirstOrDefault(s => s is not null),
-                clipFile, clipFile is null ? null : KeysOf(scene, Path.Combine(framesDirectory!, scene.Name + ".times.json")),
+                clipFile, clipFile is null ? null : KeysOf(scene, framesDirectory!),
                 clipFile is null ? null : Kept<Mark>(Mark.FileOf(framesDirectory!, scene.Name)),
                 clipFile is null ? null : Kept<Click>(Click.FileOf(framesDirectory!, scene.Name)),
                 clipFile is null ? null : Kept<Hand>(Hand.FileOf(framesDirectory!, scene.Name)), words));
@@ -105,14 +105,11 @@ public static class Renderer
     // By the times the editor pressed them at, else the planned ones. A short gap between two shows
     // that the same key was pressed again. Keys that only belong to typing tell the viewer nothing.
     private static readonly string[] TypingKeys = ["enter", "escape", "tab", "backspace", "delete"];
-    private static List<ShownKey> KeysOf(Scene scene, string timesFile)
+    private static List<ShownKey> KeysOf(Scene scene, string framesDirectory)
     {
         var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
-        var seconds = scene.DurationSeconds ?? 0;
-        var beat = GestureTiming.Beat(gestures, seconds);
-        var times = GestureTiming.Schedule(gestures, seconds);
-        if (File.Exists(timesFile) && JsonSerializer.Deserialize<List<List<double>>>(File.ReadAllText(timesFile)) is { } real
-            && real.Count == times.Count) times = real;
+        var beat = GestureTiming.Beat(gestures, scene.DurationSeconds ?? 0);
+        var (times, _) = GestureTiming.Of(scene, framesDirectory);
         return gestures.Zip(times)
             .Where(g => g.First.Action == "press" && !TypingKeys.Contains(g.First.Text.Trim().ToLowerInvariant()))
             .SelectMany(g => g.Second.Select(at => new ShownKey(g.First.KeyLabel, at, Math.Round(at + beat * 0.8, 3)))).ToList();

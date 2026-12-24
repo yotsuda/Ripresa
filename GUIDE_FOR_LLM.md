@@ -23,6 +23,7 @@ scene <name> <seconds>s
   do <action> "<path or text>" ...
   show <grid|preview|diagnostics|title|terminal|browser|editor|chart|table|words "..." ...>
   voice "<one sentence said aloud, in formats that are not silent>"
+  cue "<a moment the music should meet>"
   caption "<short; readable in the scene's seconds>"
   expect <check passes | diagnostic contains "..." | rows > N |
           title visible | recalculated < total>
@@ -48,9 +49,15 @@ scene <name> <seconds>s
   Demo data is synthetic. Music declares its license.
 - `music "bgm.mp3" license "..."` (before the first scene) is heard softly under the
   voice; `volume -3dB` changes it. `music "bgm.lys"` is a Lily# score: compose
-  one with Lily#'s own tools when the film has none. Write it for the film: as
-  many bars as fill it, the last chord a few seconds before the end, and a tune
-  that leaves room for the voice.
+  one with Lily#'s own tools when the film has none.
+- Music that belongs to the film: mark its moments with `cue "the chart is there"`
+  (that of the gesture it is written before, as `voice`; the scene's beginning when
+  none comes earlier). Look at the film to be sure of what is seen then. After a
+  recording, `ripresa cues <file> --frames <dir>` gives the time of everything and
+  how many bars at which tempo lead from cue to cue: make each stretch a section
+  with its own `tempo`. One cue is the high point; leave it a second or two without
+  a voice. The last chord comes about three seconds before the end. Under the voice
+  the music is accompaniment, not a tune of its own.
 - Actions are named intentions (`open`, `copy`, `replace`,
   `terminal.run`, `vscode.command`), never coordinates.
 - What a hand does in the open file: first the place, `do select "text"`,

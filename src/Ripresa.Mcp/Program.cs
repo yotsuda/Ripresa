@@ -60,6 +60,10 @@ static object[] Tools() =>
         new { text = new { type = "string" } }, ["text"]),
     Tool("ripresa_timeline", "Compile a storyboard text to a timeline, optionally for one format.",
         new { text = new { type = "string" }, format = new { type = "string" } }, ["text"]),
+    Tool("ripresa_cues", "When everything happens in the film (scenes, voice lines, the storyboard's cues), and how many bars at which tempo lead from cue to cue. Read it before composing the film's music.",
+        new { text = new { type = "string" }, format = new { type = "string" },
+            frames = new { type = "string", description = "The take's frames folder, for the real times; without it the planned ones." },
+            tempo = new { type = "number", description = "Beats a minute to stay near (100)." } }, ["text"]),
     Tool("ripresa_validate", "Validate a proposed storyboard before saving: check plus scene/format summary.",
         new { text = new { type = "string" } }, ["text"]),
 ];
@@ -90,6 +94,8 @@ static object Call(JsonElement request)
             $"{d.Severity} {d.Code}: {d.Message}")) is { Length: > 0 } s ? s : "check passed."),
         "ripresa_plan" => Answer(CapturePlanner.Compile(board).ToJson()),
         "ripresa_timeline" => Answer(Renderer.Compile(board, null, null, format).ToJson()),
+        "ripresa_cues" => Answer(Cues.Report(board, format, Text(args, "frames"),
+            args.TryGetProperty("tempo", out var tempo) && tempo.ValueKind == JsonValueKind.Number ? Math.Clamp(tempo.GetDouble(), 30, 300) : 100)),
         "ripresa_validate" => Answer(Validate(tree, board)),
         _ => throw new ArgumentException($"Unknown tool: {name}"),
     };

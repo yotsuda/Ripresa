@@ -15,6 +15,7 @@ scene hook 7s
   voice "Here are four thousand orders. And one question: how is each region doing?"
 
 scene question 5s
+  cue "the window comes up"
   claim "The orders are a plain CSV file, shown as a table"
   do open "demo-soro/orders.csv"
   do vscode.command "soro.openGrid"
@@ -56,6 +57,7 @@ scene months 14s
   voice "Four short lines, and there's a new pivot table."
   do type "cell sum(amount)"
   do press "escape"
+  cue "the pivot is there"
   do point at "monthly" in preview
   do vscode.command "soro.showTable" "{file}" "monthly"
   show table
@@ -65,6 +67,7 @@ scene months 14s
   expect check passes
 
 scene ai 9s
+  cue "it grows quiet: the AI writes this"
   claim "Nobody has to learn the syntax: an AI writes the book"
   voice "And you don't have to learn this syntax. Tell your AI what you want to know, and it writes these lines for you."
   do point at "pivot monthly from orders" in editor
@@ -114,6 +117,7 @@ scene chart 9s
   expect check passes
 
 scene answer 8s
+  cue "the chart is there: the high point"
   claim "The chart shows how each region is doing"
   do vscode.command "soro.showTable" "{file}" "trend"
   do go after "chart trend from monthly"
@@ -147,6 +151,7 @@ scene slip 9s
   do vscode.command "soro.showTable" "{file}" "orders"
   do go after "qty * price"
   do type " + qty"
+  cue "the mistake is found"
   do press "escape"
   do point at "cannot add a number in USD" in preview
   show diagnostics
@@ -155,6 +160,7 @@ scene slip 9s
   expect diagnostic contains "USD"
 
 scene closing 8s
+  cue "the name"
   claim "Spreadsheets as text, next to your CSV"
   voice "Your data stays in its CSV, the spreadsheet is just text, and your AI can write it. That's So-ro."
   show title

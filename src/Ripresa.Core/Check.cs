@@ -143,6 +143,10 @@ public static class Check
                         $"{MaxCaptionCharsPerSecond:F0} is comfortable. Lengthen the scene or shorten the caption."));
             }
 
+            foreach (var cue in scene.FindAll("cue").Where(c => string.IsNullOrWhiteSpace(c.FirstString)))
+                diags.Add(At(cue.Node, "ripresa155", Severity.Error,
+                    "Which moment? Write cue \"the chart is there\" before the gesture it is seen with, or first in the scene."));
+
             foreach (var voice in scene.FindAll("voice"))
             {
                 var text = voice.FirstString ?? "";

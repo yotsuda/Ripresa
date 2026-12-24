@@ -404,6 +404,25 @@ Music? MusicOf(string clause) => AudioPlanner.Plan(Model.Build(Parser.Parse(
 Assert(MusicOf("music \"a.lys\" license \"own, volume 9dB\" volume -3.5dB") is { File: "a.lys", Volume: -3.5 }
     && MusicOf("music \"a.lys\" license \"own\" volume +2dB")?.Volume == 2
     && MusicOf("music \"a.lys\" license \"own, volume 9dB\"")?.Volume == 0, "music says its volume");
+var cued = Model.Build(Parser.Parse("film demo\n  title \"Demo\"\nscene open 4s\n  cue \"first\"\n  show title\n" +
+    "scene work 9s\n  do go after \"a\"\n  do type \"bb\"\n  cue \"seen\"\n  do point at \"c\"\n  cue \"over\"\n"));
+var (planned, none) = Cues.Of(cued, null, null);
+var workTimes = GestureTiming.Of(cued.Scenes[1], null).Times;
+Assert(none.Count == 0 && planned.Select(c => c.Text).SequenceEqual(["first", "seen", "over"]) && planned[0].Seconds == 0
+    && planned[1].Seconds == Math.Round(4 + workTimes[2][0], 2) && planned[2].Seconds == Math.Round(4 + workTimes[2][1], 2),
+    "a cue is the moment of the gesture it is written before");
+var cueTmp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ripresa-cues-" + Guid.NewGuid().ToString("N"))).FullName;
+File.WriteAllText(Path.Combine(cueTmp, "work.times.json"), "[[1],[2,2.1],[3.25,5]]");
+var (filmed, ofTake) = Cues.Of(cued, null, cueTmp);
+Assert(filmed[1].Seconds == 7.25 && ofTake.SetEquals(["work"]), "a cue goes by the take, where there is one");
+File.WriteAllText(Path.Combine(cueTmp, "work.times.json"), "[[1]]");
+Assert(Cues.Of(cued, null, cueTmp).Cues[1].Seconds == planned[1].Seconds, "a take of other gestures is not used for the cues");
+Directory.Delete(cueTmp, recursive: true);
+var spans = Cues.Spans([7.0, 33.7, 72.0, 89.8, 96.0], 104);
+Assert(spans.Count == 6 && spans.All(s => Math.Abs(s.Ends - s.To) < 0.15 && s.Tempo is >= 90 and <= 110) && spans[0].Beats == 12 && spans[^1].To == 101,
+    "bars and tempos lead from cue to cue without drifting");
+Assert(Cues.Spans([0, 6], 18, 100, 3).All(s => s.Beats % 3 == 0), "a waltz keeps its bars whole");
+Assert(Has("film demo\nscene open 4s\n  cue\n  show title\n", "ripresa155"), "a cue without words errors");
 Assert(LilySound.Newest(["x-0.4.0-win32-x64", "x-0.20.0-win32-x64", "x-soundfont"]) == "x-0.20.0-win32-x64",
     "the newest Lily# is taken by its number, not by its letters");
 

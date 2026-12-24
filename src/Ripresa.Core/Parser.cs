@@ -26,7 +26,7 @@ public static class Parser
     public static readonly string[] TopKeywords = ["film", "scene", "asset", "music"];
     public static readonly string[] FilmClauses = ["title", "audience", "promise", "format", "style", "seed", "freeze", "narrator"];
     public static readonly string[] SceneClauses =
-        ["claim", "do", "show", "caption", "voice", "play", "expect", "camera", "hold", "only", "except"];
+        ["claim", "do", "show", "caption", "voice", "cue", "play", "expect", "camera", "hold", "only", "except"];
 
     public static SyntaxTree Parse(string text)
     {

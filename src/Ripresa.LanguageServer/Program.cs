@@ -64,6 +64,7 @@ var keywordDocs = new Dictionary<string, string>
     ["show"] = "What is on screen during this scene.",
     ["caption"] = "Caption text. Checked against reading speed.",
     ["voice"] = "A line said aloud in the formats that are not silent. It starts with the gesture it is written before.",
+    ["cue"] = "A moment the music should meet: `cue \"the chart is there\"`. It is that of the gesture it is written before, or the scene's beginning. `ripresa cues` lists them with bars and tempos.",
     ["narrator"] = "Who reads the voice lines: `narrator af_heart` (the default, quick), `am_michael`, ..., or `aiden` and `ryan` (more fluent, slow to make).",
     ["expect"] = "Assertion that the screen backs the claim. Fails the take when the product changes.",
     ["camera"] = "Camera move: wide, push, follow, hold.",

@@ -37,7 +37,7 @@ if (args.Length >= 1 && args[0] == "new")
 
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("usage: ripresa check|preview|shoot|render|record|verify|inspect|new ...");
+    Console.Error.WriteLine("usage: ripresa check|preview|cues|shoot|render|record|verify|inspect|new ...");
     return 2;
 }
 
@@ -61,6 +61,31 @@ switch (args[0])
         if (args.Length >= 3) { File.WriteAllText(args[2], html); Console.WriteLine(args[2]); }
         else Console.WriteLine(html);
         return 0;
+
+    case "cues":
+    {
+        // ripresa cues <file> [--frames <dir>] [--format <name>] [--tempo <n>] [--beats <n>]
+        // When what happens, and the bars that lead from cue to cue: for who writes the music.
+        string? framesDir = null, formatName = null;
+        var (tempo, beats) = (100.0, 4);
+        for (var i = 2; i < args.Length; i++)
+        {
+            var value = i + 1 < args.Length ? args[i + 1] : "";
+            if (args[i] == "--frames" && Directory.Exists(value)) framesDir = value;
+            else if (args[i] == "--format" && value.Length > 0) formatName = value;
+            else if (args[i] == "--tempo" && double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out tempo) && tempo is >= 30 and <= 300) { }
+            else if (args[i] == "--beats" && int.TryParse(value, out beats) && beats is >= 1 and <= 16) { }
+            else { Console.Error.WriteLine($"cannot use '{args[i]} {value}'. usage: ripresa cues <file> [--frames <dir>] [--format <name>] [--tempo 30..300] [--beats 1..16]"); return 2; }
+            i++;
+        }
+        var storyboard = Model.Build(tree);
+        var declared = storyboard.Film?.Formats ?? [];
+        if (formatName is not null && !declared.Any(f => f.Name == formatName)) { Console.Error.WriteLine($"no such format '{formatName}'"); return 2; }
+        // Music is for a format that is heard.
+        formatName ??= (declared.FirstOrDefault(f => !f.Silent) ?? declared.FirstOrDefault())?.Name;
+        Console.WriteLine(Cues.Report(storyboard, formatName, framesDir, tempo, beats));
+        return 0;
+    }
 
     case "shoot":
     {

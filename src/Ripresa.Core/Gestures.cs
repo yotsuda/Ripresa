@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Ripresa.Core;
@@ -80,6 +81,17 @@ public static class GestureTiming
     {
         var beats = gestures.Sum(Beats);
         return beats <= 0 ? Longest : Math.Clamp((sceneSeconds - Lead - Tail) / beats, 0.02, Longest);
+    }
+
+    // The times of a scene's gestures: the real ones when its take in
+    // `framesDirectory` has them, else the planned ones.
+    public static (IReadOnlyList<IReadOnlyList<double>> Times, bool Real) Of(Scene scene, string? framesDirectory)
+    {
+        var planned = Schedule(scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList(), scene.DurationSeconds ?? 0);
+        var file = framesDirectory is null ? null : Path.Combine(framesDirectory, scene.Name + ".times.json");
+        return planned.Count > 0 && File.Exists(file)
+            && JsonSerializer.Deserialize<List<List<double>>>(File.ReadAllText(file)) is { } real
+            && real.Count == planned.Count && real.All(t => t.Count > 0) ? (real, true) : (planned, false);
     }
 
     // Of a point: when it begins and when it ends.
