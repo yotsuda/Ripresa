@@ -8,7 +8,7 @@ film soro-story
   narrator aiden
   seed 42
 
-music "One-Question.lys" license "own piece; MuseScore General sound font, MIT"
+music "One-Question-on-Cue.lys" license "own piece; MuseScore General sound font, MIT"
 
 scene hook 7s
   show words "4,604 orders." "One question." "How is each region doing?"
@@ -115,9 +115,9 @@ scene chart 9s
 
 scene answer 8s
   claim "The chart shows how each region is doing"
-  voice "And there's the answer: East leads, and sales peak every December."
   do vscode.command "soro.showTable" "{file}" "trend"
   do go after "chart trend from monthly"
+  voice "And there's the answer: East leads, and sales peak every December."
   do press "enter"
   do type "kind line"
   do press "escape"

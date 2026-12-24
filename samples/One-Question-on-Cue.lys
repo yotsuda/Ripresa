@@ -1,0 +1,243 @@
+//   Words 0.0 s, Window 7.0, Pivot 33.7, Chart 68.7 (the high point), Slip 89.8, Home 96.0; the last chord at 100.8
+
+// Composed in Claude Code, 2026-12-24
+// Asked: background music for the film soro-story.ripresa (104 seconds), its bars where the film's moments are
+// The AI: a light piece in A major whose sections begin with what is seen; the tempo moves a little from section to section to meet it:
+//   Words 0.0 s, Window 7.0, Pivot 33.7, Chart 72.1 (the high point), Slip 89.7, Home 96.0; the last chord at 100.8
+
+octave relative
+
+title "One Question, on Cue"
+tempo 103
+time 4/4
+key a major
+
+part mar "Marimba" "Mar." { instrument piano-right midiInstrument "marimba" }
+part keys "Electric Piano" "E.P." { instrument piano-right midiInstrument "electric piano 1" }
+part pad "Strings" "Str." { instrument piano-right midiInstrument "string ensemble 1" }
+part bs "Bass" "Bs." { instrument bass midiInstrument "acoustic bass" }
+part kit "Drums" "Dr." { clef percussion }
+
+phrase groove {
+  voice { hhc8 hhc hhc hhc hhc hhc hhc hhc | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+phrase ride {
+  voice { cymr4 cymr8 cymr cymr4 cymr8 cymr | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+phrase crash {
+  voice { cymc4 cymr8 cymr cymr4 cymr8 cymr | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+
+section Words {
+  mar {
+    <a' e>4@mp r8 cis8 e r a, r |
+    <a fis>4 r8 cis8 e r a, r |
+    <b gis>4 r8 e8 gis a b r |
+  }
+  keys { <cis' e gis>1@p | <cis e a>1 | <b e a>2 <b e gis>2 | }
+  pad { R | R | R | }
+  bs { R | R | r2 r4 e,4@p | }
+  kit { R | R | r2 ss8@p ss hho4 | }
+}
+
+section Window {
+  tempo 99
+  mar {
+    e''8@mp r cis8 e r a, r4 |
+    e'8 r cis8 e r fis, a r |
+    fis'8 r d8 fis r a, r4 |
+    e'8 r b8 e r gis, b r |
+    gis'8 r e8 gis r b, e r |
+    a4 fis8 a r d, fis r |
+    e8 r cis8 e r a, r4 |
+    e'8 r cis8 e r fis, a r |
+    d8 r b8 d r fis, a r |
+    fis'8 r d8 fis r a, d r |
+    gis,8@cresc b e gis, b e gis4 |
+  }
+  keys {
+    <cis' e gis>4.@p <cis e gis>8~ <cis e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <cis e gis>4. <cis e gis>8~ <cis e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <b d gis>2@cresc <b d gis>4 <b d gis>4 |
+  }
+  pad { R | R | R | R | R | a'1@p | R | R | fis1@p | a1 | b1@cresc | }
+  bs {
+    a,4.@p a8 e'4 r |
+    fis,4. fis8 cis'4 r |
+    d4. d8 a4 r |
+    e4. e8 b'4 r |
+    cis4. cis8 gis4 cis4 |
+    d4. d8 a4 r |
+    a4. a8 e'4 r |
+    fis,4. fis8 cis'4 r |
+    b4. b8 fis'4 r |
+    d4. d8 a4 d4 |
+    e,4@cresc e8 e e4 gis4 |
+  }
+  kit {
+    <>@p groove groove groove groove groove groove groove groove groove groove
+    ss8@cresc ss ss ss ss ss hho4 |
+  }
+}
+
+section Pivot {
+  tempo 100
+  mar {
+    a''4@mf fis8 a r d, fis r |
+    R |
+    cis8@p r a8 cis r2 |
+    R |
+    b8 r gis8 b r4 e4 |
+    fis8@mp r d8 fis r a, r4 |
+    gis'8 r e8 gis r b, r4 |
+    gis'8 r e8 gis r cis, e r |
+    e8 r cis8 e r a, cis r |
+    a'4 fis8 a r d, r4 |
+    e8 r cis8 e r a, e' r |
+    d8 r b8 d r fis, a r |
+    fis'8 r d8 fis r a, d r |
+    e8 r cis8 e r a, cis r |
+    d8@cresc r fis8 d r b d fis |
+    e,16 gis b e gis, b e gis b, e gis b gis8 b |
+  }
+  keys {
+    <cis' fis a>4.@mp <cis fis a>8~ <cis fis a>2 |
+    <cis e gis>1@p |
+    <cis e a>1 |
+    <d fis a>1 |
+    <b e gis>1 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <cis e gis>4. <cis e gis>8~ <cis e gis>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <cis e a>4. <cis e a>8~ <cis e a>2 |
+    <d fis a>2@cresc <d fis a>2 |
+    <b d gis>4 <b d gis>4 <b d gis>4 <b d gis>4 |
+  }
+  pad {
+    a'1@mp | e1@p | a1 | fis1 | gis1 |
+    R | R | R | R | a1@p | e1 | fis1 | a1 | a1 |
+    b1@cresc | b2 gis2 |
+  }
+  bs {
+    d4.@mp d8 a4 r |
+    a1@p |
+    fis1 |
+    b1 |
+    e,2 e'4 e,4 |
+    d'4. d8 a4 r |
+    e4. e8 b'4 r |
+    cis4. cis8 gis4 r |
+    fis4. fis8 cis'4 r |
+    d4. d8 a4 r |
+    a4. a8 e'4 r |
+    b4. b8 fis'4 r |
+    d4. d8 a4 r |
+    fis4. fis8 cis'4 r |
+    b8@cresc b b b b b b b |
+    e,8 e e e e e gis b |
+  }
+  kit {
+    <>@mp crash
+    R | R | R | r2 ss8@p ss hho4 |
+    groove groove groove groove groove groove groove groove groove
+    <>@cresc ride
+    <bd sn>8 sn sn sn sn16 sn sn sn sn sn sn sn |
+  }
+}
+
+section Chart {
+  tempo 95
+  mar {
+    <e'' a cis>4@f a8 cis r e, a r |
+    <e gis b>4 gis8 b r e, gis r |
+    a4@mf e8 a r cis, e r |
+    a4 fis8 a r d, r4 |
+    e8@mp r cis8 e r a, cis r |
+    d8 r b8 d r fis, a r |
+    gis8 b e r e8 r r4 |
+  }
+  keys {
+    <cis' e a>4.@f <cis e a>8~ <cis e a>2 |
+    <b e gis>4. <b e gis>8~ <b e gis>2 |
+    <cis e a>4.@mf <cis e a>8~ <cis e a>2 |
+    <cis fis a>4. <cis fis a>8~ <cis fis a>2 |
+    <cis e gis>4.@mp <cis e gis>8~ <cis e gis>2 |
+    <d fis a>4. <d fis a>8~ <d fis a>2 |
+    <b d gis>2 <b d gis>2 |
+  }
+  pad {
+    <a' cis>1@f | <gis b>1 | a1@mf | a2 fis2 |
+    e1@mp | fis1 | gis1 |
+  }
+  bs {
+    a,4.@f a8 e'4 a,4 |
+    e4. e8 b'4 e,4 |
+    fis4.@mf fis8 cis'4 fis,4 |
+    d'4. d8 a4 r |
+    a4.@mp a8 e'4 r |
+    b4. b8 fis'4 r |
+    e,4. e8 e'4 r |
+  }
+  kit {
+    <>@f crash ride <>@mf ride ride <>@mp ride groove
+    voice { hhc8 hhc hhc hhc hho4 r4 | } { bd4 ss8 bd8 bd4 r4 | }
+  }
+}
+
+section Slip {
+  tempo 96
+  mar { c''4@p r a r | R | }
+  keys { <c' f a>1@p | <b e a>1 | }
+  pad { a'1@p | b1 | }
+  bs { f,1@p | e1 | }
+  kit { R | R | }
+}
+
+section Lead {
+  time 2/4
+  mar { gis'8@mp b e gis | }
+  keys { <b d gis>2@p | }
+  pad { b'2@p | }
+  bs { e,4@p gis4 | }
+  kit { ss8@p ss hho4 | }
+}
+
+section Home {
+  tempo 100
+  mar {
+    <a' e>4@mp r8 cis8 e r a, r |
+    fis'8 r d8 fis gis8 r b,4 |
+    <a e>1 |
+  }
+  keys {
+    <cis' e gis>4.@p <cis e gis>8~ <cis e gis>2 |
+    <cis fis a>2 <b d gis>2 |
+    <cis e a>1 |
+  }
+  pad { e'1@p | fis2 gis2 | a1 | }
+  bs { a,4.@p a8 e'4 r | d2 e,2 | a1 | }
+  kit { <>@p crash R | R | }
+}
+
+form { ~Words ~Window ~Pivot ~Chart ~Slip ~Lead ~Home }
+
+score {
+  staff mar
+  staff keys
+  staff pad
+  staff bs
+  staff kit
+}
