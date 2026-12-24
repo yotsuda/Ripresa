@@ -34,6 +34,7 @@ public sealed class WindowText(int port)
         while (true)
         {
             var found = Task.Run(() => All(sought)).GetAwaiter().GetResult();
+            if (sought.Action == "wait" && found.Count > 0) return (found[0], null); // however often it is there
             // Seen twice in the same place: what is drawn above it may still be moving it.
             if (found.Count == 1 && (found[0] == before || DateTime.UtcNow > until)) return (found[0], null);
             before = found.Count == 1 ? found[0] : null;

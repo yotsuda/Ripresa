@@ -1,0 +1,84 @@
+# An AI and a person share one console. Filmed with the real Claude Code and the real PowerShell.MCP: what the AI
+# answers is its own, and may differ in another take. The logs and the settings are made up.
+# The music's bar is 2 s, and every scene lasts whole bars.
+# Film with: ripresa record samples/pwsh-story/pwsh-story.ripresa --out <dir>
+# Needs PowerShell.MCP 1.19 and a Claude Code that is signed in; it asks once whether it may trust <dir>/sandbox.
+film pwsh-story
+  title "PowerShell.MCP"
+  audience "developers and administrators who let an AI run commands"
+  promise "One console, shared by you and your AI"
+  format narrated 16:9 84s
+  narrator aiden
+  seed 42
+
+music "one-console.mp3" license "own piece: One Console, One-Console.lys"
+
+scene hook 8s
+  show words "Your AI runs commands." "On your computer." "Can you see them?"
+  voice "Your AI runs commands on your computer. Can you see them?"
+
+scene ask 16s
+  claim "The AI's commands run in a console you can see"
+  do terminal.open "Claude Code" "cmd.exe" "/c" "ask.cmd"
+  do terminal.open "PowerShell" "pwsh.exe" "-NoLogo" "-NoProfile" "-NoExit" "-Command" "Import-Module PowerShell.MCP; function prompt { 'PS> ' }"
+  do wait for "Sonnet" in editor
+  do go to terminal "Claude Code"
+  voice "With PowerShell MCP, they run in a console right beside you. Ask a question, and watch it work."
+  do type "Which errors are most common in logs? Keep the lines in $errs."
+  do press "enter"
+  do wait for "Connection timed out" in editor
+  do wait for "· done" in editor
+  show editor
+  caption "Every command runs in plain sight (waits are cut)"
+  camera wide
+
+scene share 10s
+  claim "The person works on in the same session"
+  voice "And it's your console, too. What the AI found is still there, so carry on from it yourself."
+  do go to terminal "PowerShell"
+  do type "$errs | Group Filename -NoElement"
+  do press "enter"
+  do wait for "web02.log" in editor
+  show editor
+  caption "Same session: use the AI's results yourself"
+  camera wide
+
+scene yours 10s
+  voice "It works the other way, too. Set something up yourself, in the console."
+  do go to terminal "PowerShell"
+  do type "$watch = 'web03.log'"
+  do press "enter"
+  show editor
+  caption "Set a variable yourself"
+  camera wide
+
+scene back 12s
+  claim "The AI uses what the person left in the session"
+  voice "Then ask the AI to use it. It's one session, for both of you."
+  do go to terminal "Claude Code"
+  do type "Show the last 3 lines of $errs from $watch."
+  do press "enter"
+  do wait for "2026-12-01T10:11:02" in editor
+  show editor
+  caption "The AI picks it up: one session for both"
+  camera wide
+
+scene edit 12s
+  claim "A change to a file shows what it changed"
+  voice "Files, modules, any command-line tool: it all happens in sight. And an edit shows you what changed."
+  do go to terminal "Claude Code"
+  do type "Set logLevel to debug in config.json."
+  do press "enter"
+  do wait for "\"logLevel\": \"debug\"" in editor
+  show editor
+  caption "An edit shows what it changed"
+  camera wide
+
+scene install 10s
+  show words "Install-PSResource PowerShell.MCP" "Add-PwshMcp ClaudeCode"
+  voice "Two lines to install. It gives your AI all of PowerShell, so use it where you trust it."
+
+scene closing 6s
+  voice "PowerShell MCP. One console, shared by you and your AI."
+  show title
+  expect title visible

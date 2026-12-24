@@ -7,13 +7,16 @@ using System.Text.Json;
 
 namespace Ripresa.Core;
 
+// A time in which nothing but waiting happened: from and to, in Unix milliseconds.
+public sealed record Cut(long From, long To);
+
 // Films a scene as it happens.
 public interface IClipCamera
 {
     // Returns null when the camera runs, or why it does not.
     string? Start(string clipPath);
-    // Keeps the given seconds from `from` on; returns why there is no clip, or null.
-    string? Stop(DateTimeOffset from, double seconds);
+    // Keeps the given seconds from `from` on, without the times cut out; returns why there is no clip, or null.
+    string? Stop(DateTimeOffset from, double seconds, IReadOnlyList<Cut> cuts);
     // Where something is written in the window, or why it is not found.
     (Place? Place, string? Problem) Find(Gesture sought) => (null, "this camera cannot find anything");
     // The line that is written in, up to the caret; null when there is none.
@@ -66,6 +69,8 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
             "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--new-window", workspace })
             start.ArgumentList.Add(argument);
         start.Environment["RIPRESA_PLAN"] = planPath;
+        // For a program in a terminal that has to know the shooter (one that is signed in, say).
+        start.Environment["RIPRESA_HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         // Extensions keep things outside the profile too, in the home folder and AppData (Lily# puts its
         // MCP server there). The film has its own, so the shooter's are neither changed nor shown.
         foreach (var (name, folder) in new[] { ("USERPROFILE", "home"), ("HOME", "home"),
@@ -194,16 +199,18 @@ public sealed class EditorWindow : IScreenshotter, IClipCamera, IDisposable
         StopCamera();
         return $"the camera did not start: {(errors.Length > 0 ? errors : never)}";
     }
-    public string? Stop(DateTimeOffset from, double seconds)
+    public string? Stop(DateTimeOffset from, double seconds, IReadOnlyList<Cut> cuts)
     {
         if (_camera is null) return "the camera is not running";
         StopCamera();
         string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
         var skip = Math.Max(0, (from.ToUnixTimeMilliseconds() - _zeroMs) / 1000.0);
+        string At(long ms) => N((ms - from.ToUnixTimeMilliseconds()) / 1000.0);
+        var left = cuts.Sum(c => c.To - c.From) / 1000.0;
         // Between two changes the picture stands still, and so it does after the last one.
         // -copyts: the frames keep their times; ffmpeg would move the first one to 0.
-        var problem = Ffmpeg(["-copyts", "-i", _raw, "-vf", $"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration={N(skip + seconds)}," +
-            $"trim=start={N(skip)}:duration={N(seconds)},setpts=PTS-STARTPTS",
+        var problem = Ffmpeg(["-copyts", "-i", _raw, "-vf", $"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration={N(skip + seconds + left)}," +
+            $"trim=start={N(skip)},setpts=PTS-STARTPTS{(cuts.Count == 0 ? "" : $",select='not({string.Join("+", cuts.Select(c => $"gte(t,{At(c.From)})*lt(t,{At(c.To)})"))})',setpts=N/30/TB")},trim=duration={N(seconds)}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", _clip]);
         if (problem is null) File.Delete(_raw);
         return problem;

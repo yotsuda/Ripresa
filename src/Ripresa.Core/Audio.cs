@@ -44,8 +44,7 @@ public static class AudioPlanner
         foreach (var scene in board.Scenes.Where(s => format is null || s.InFormat(format)))
         {
             var seconds = scene.DurationSeconds ?? 0;
-            var beats = GestureTiming.Schedule(
-                scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList(), seconds);
+            var beats = GestureTiming.Schedule(Gesture.In(scene), seconds);
             var (real, _) = GestureTiming.Of(scene, framesDirectory);
             var done = 0;                    // gestures written before this line
             foreach (var clause in scene.Clauses)

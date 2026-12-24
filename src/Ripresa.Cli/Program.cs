@@ -527,6 +527,8 @@ static int Record(string[] args)
           "chat.disableAIFeatures": true, "extensions.ignoreRecommendations": true,
           "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
           "window.menuStyle": "custom", "files.simpleDialog.enable": true,
+          "terminal.integrated.gpuAcceleration": "off", "terminal.integrated.fontSize": 17, "terminal.integrated.cursorBlinking": false,
+          "terminal.integrated.confirmOnExit": "never", "terminal.integrated.shellIntegration.enabled": false,
           "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"
         }
         """;
@@ -582,7 +584,7 @@ sealed class FilmedEditor(Func<EditorWindow> open) : IScreenshotter, IClipCamera
     public void Open() => _window = open();
     public string? Capture(string pngPath) => _window!.Capture(pngPath);
     public string? Start(string clipPath) => _window!.Start(clipPath);
-    public string? Stop(DateTimeOffset from, double seconds) => _window!.Stop(from, seconds);
+    public string? Stop(DateTimeOffset from, double seconds, IReadOnlyList<Cut> cuts) => _window!.Stop(from, seconds, cuts);
     public (Place? Place, string? Problem) Find(Gesture sought) => _window!.Find(sought);
     public string? Use(Gesture gesture, Place place) => _window!.Use(gesture, place);
     public Place? Caret() => _window!.Caret();

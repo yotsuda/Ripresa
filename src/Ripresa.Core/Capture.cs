@@ -55,7 +55,7 @@ public static class CapturePlanner
         foreach (var scene in board.Scenes)
         {
             var seconds = scene.DurationSeconds ?? 0;
-            var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+            var gestures = Gesture.In(scene);
             var beats = new Queue<IReadOnlyList<double>>(GestureTiming.Schedule(gestures, seconds));
             foreach (var clause in scene.Clauses)
             {
@@ -188,7 +188,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     {
         "open", "select", "go", "type", "press", "point", "click", "right-click", "choose", "wait",
         "copy", "replace", "edit", "vscode.open", "vscode.edit", "vscode.command",
-        "web.goto", "web.click", "web.type", "terminal.run",
+        "web.goto", "web.click", "web.type", "terminal.run", "terminal.open",
     };
 
     private string? _lastOpened;
@@ -244,7 +244,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
             }
             case "select" or "go" or "type":
                 return Hand(step.Gesture);
-            case "press" or "point" or "click" or "right-click" or "choose" or "wait":
+            case "press" or "point" or "click" or "right-click" or "choose" or "wait" or "terminal.open":
                 return new(false, $"{step.Action} needs the real editor: ripresa record --launch");
             case "edit":
                 // Cell edits belong to the product under film (e.g. Soro's grid);
@@ -261,6 +261,7 @@ public sealed class FileSystemAdapter(string sandboxDirectory,
     private StepResult Hand(Gesture? gesture)
     {
         if (gesture is null) return new(false, "not written in a form that can be done");
+        if (gesture.Target == "to terminal") return new(false, "a terminal needs the real editor: ripresa record --launch");
         if (_lastOpened is null || !File.Exists(_lastOpened)) return new(false, "no file is open");
         var text = File.ReadAllText(_lastOpened);
         if (gesture.Action == "type")

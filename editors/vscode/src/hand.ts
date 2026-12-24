@@ -15,25 +15,55 @@ const ownKeys: Record<string, [command: string, argument?: unknown]> = {
   'ctrl+z': ['undo'], 'ctrl+y': ['redo'],
 };
 
+/** What a key says to the program in a terminal. */
+const terminalKeys: Record<string, string> = {
+  'enter': '\r', 'tab': '\t', 'escape': '\x1b', 'backspace': '\x7f', 'delete': '\x1b[3~',
+  'up': '\x1b[A', 'down': '\x1b[B', 'right': '\x1b[C', 'left': '\x1b[D', 'home': '\x1b[H', 'end': '\x1b[F',
+};
+
 /**
  * Does the storyboard's gestures in the real editor. A key is not sent to the window: the command bound to it is run,
  * so it reaches this editor whatever window has the focus.
  */
 export class Hand {
   private document: vscode.TextDocument | undefined;
+  private terminal: vscode.Terminal | undefined; // the place chosen last, when it is one
+  private readonly terminals = new Map<string, vscode.Terminal>();
+
+  /** Whether the last gesture went into a terminal, where no camera can follow the caret. */
+  get inTerminal(): boolean { return this.terminal !== undefined; }
+
+  /** The first terminal takes the place of the editor, the next one stands beside it. */
+  openTerminal(name: string, program: string, args: string[]): void {
+    const terminal = vscode.window.createTerminal({
+      name, shellPath: program, shellArgs: args,
+      location: { viewColumn: this.terminals.size === 0 ? vscode.ViewColumn.One : vscode.ViewColumn.Beside },
+    });
+    this.terminals.set(name, terminal);
+  }
 
   /** When each gesture of the scene really happened, in seconds from its start: the renderer shows the keys by it. */
   times: number[][] = [];
 
   /** The file opened last: the gestures are done in it. */
-  opened(document: vscode.TextDocument): void { this.document = document; }
+  opened(document: vscode.TextDocument): void { this.document = document; this.terminal = undefined; }
 
   /** Without a start nobody is watching: it is done at once, and no times are kept. */
   async perform(gesture: Gesture, startMs?: number): Promise<string> {
-    const editor = await this.editor();
     const done: number[] = [];
     if (startMs !== undefined) { this.times.push(done); }
     const inTime = async (beat: number) => { if (startMs !== undefined) { done.push(await notTooLate(startMs, beat)); } };
+    if (gesture.action === 'go' && gesture.target === 'to terminal') {
+      const terminal = this.terminals.get(gesture.text);
+      if (!terminal || terminal.exitStatus) { throw new Error(`no terminal "${gesture.text}" is open: write do terminal.open "${gesture.text}" "program" first`); }
+      await inTime(gesture.beats[0]);
+      terminal.show();
+      this.terminal = terminal;
+      return `went to terminal "${gesture.text}"`;
+    }
+    if (gesture.action === 'select' || gesture.action === 'go') { this.terminal = undefined; }
+    if (this.terminal) { return this.inTheTerminal(this.terminal, gesture, inTime); }
+    const editor = await this.editor();
     if (gesture.action === 'select' || gesture.action === 'go') {
       const place = this.place(editor.document, gesture);
       await inTime(gesture.beats[0]);
@@ -62,6 +92,18 @@ export class Hand {
     if (gesture.action === 'type' && !changed) { throw new Error(`typing "${gesture.text}" changed nothing; leave the window being filmed in front`); }
     return `${gesture.action} "${gesture.text}": line ${editor.selection.active.line + 1} is now `
       + editor.document.lineAt(editor.selection.active.line).text.trim();
+  }
+
+  private async inTheTerminal(terminal: vscode.Terminal, gesture: Gesture, inTime: (beat: number) => Promise<void>): Promise<string> {
+    const wanted = normal(gesture.text);
+    const letter = /^ctrl\+([a-z])$/.exec(wanted)?.[1];
+    const key = terminalKeys[wanted] ?? (letter && String.fromCharCode(letter.charCodeAt(0) - 96));
+    if (gesture.action === 'press' && !key) { throw new Error(`"${gesture.text}" cannot be pressed in a terminal`); }
+    for (const [i, beat] of gesture.beats.entries()) {
+      await inTime(beat);
+      terminal.sendText(gesture.action === 'type' ? gesture.text[i] : key!, false);
+    }
+    return `${gesture.action} "${gesture.text}" in terminal "${terminal.name}"`;
   }
 
   /** The arguments of a do vscode.command: "{file}" is the file opened last, as a URI. */

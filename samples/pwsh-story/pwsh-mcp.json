@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pwsh": {
+      "command": "C:\\Program Files\\PowerShell\\7\\Modules\\PowerShell.MCP\\bin\\win-x64\\PowerShell.MCP.Proxy.exe",
+      "args": []
+    }
+  }
+}

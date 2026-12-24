@@ -1,0 +1,170 @@
+// Composed in Claude Code, 2026-12-24
+// Asked: background music for the film pwsh-story.ripresa (82 seconds), its sections as long as the film's scenes
+// The AI: a light piece in G major for two who share one tune: the vibraphone is the AI, the guitar the person. They take turns, and play together at the end.
+//   A bar is 2 s: Hook 0, Ask 8, Share 22, Secret 32, Typed 42, Edit 54, Install 66, Home 76
+
+octave relative
+
+title "One Console"
+tempo 120
+time 4/4
+key g major
+
+part vib "Vibraphone" "Vib." { instrument piano-right midiInstrument "vibraphone" }
+part gtr "Guitar" "Gtr." { instrument piano-right midiInstrument "acoustic guitar (steel)" }
+part keys "Electric Piano" "E.P." { instrument piano-right midiInstrument "electric piano 1" }
+part bs "Bass" "Bs." { instrument bass midiInstrument "electric bass (finger)" }
+part kit "Drums" "Dr." { clef percussion }
+
+phrase groove {
+  voice { hhc8 hhc hhc hhc hhc hhc hhc hhc | } { bd4 ss8 bd8 bd4 ss4 | }
+}
+phrase ride {
+  voice { cymr4 cymr8 cymr cymr4 cymr8 cymr | } { bd4 ss8 bd8 bd8 bd ss4 | }
+}
+phrase half {
+  voice { hhc4 hhc hhc hhc | } { bd4 r8 bd8 ss4 r4 | }
+}
+
+section Hook {
+  vib { b'4.@mp c8 b4 e,4 | R | a4. b8 a4 d,4 | r2 r4 d'4 | }
+  gtr { R | r8 e'8@mp g b r2 | R | r8 fis8 a d r2 | }
+  keys { <g b e>1@p | <g b e>1 | <fis a d>1 | <fis a d>1 | }
+  bs { e1@p | e1 | d1 | d2 r4 fis4 | }
+  kit { R | R | R | r2 ss8@p ss hho4 | }
+}
+
+section Ask {
+  vib {
+    b'4.@mp c8 d4 g4 |
+    fis4. e8 d2 |
+    e4. d8 c4 e4 |
+    d2. b8 c |
+    d4. e8 g4 a4 |
+    b2 g4 r |
+    e4. fis8 g4 e4 |
+    a4.@cresc g8 fis2 |
+  }
+  gtr {
+    R | r2 b8@p d fis b | R | r2 g,8 c e g | R | r2 e8 g b e | R | R |
+  }
+  keys {
+    <g b d>4.@p <g b d>8~ <g b d>2 |
+    <fis b d>4. <fis b d>8~ <fis b d>2 |
+    <g c e>4. <g c e>8~ <g c e>2 |
+    <g b d>4. <g b d>8~ <g b d>2 |
+    <g b d>4. <g b d>8~ <g b d>2 |
+    <g b e>4. <g b e>8~ <g b e>2 |
+    <g c e>4. <g c e>8~ <g c e>2 |
+    <fis a d>2@cresc <fis a d>4 <fis a d>4 |
+  }
+  bs {
+    g4.@mp g8 d'4 r | b4. b8 fis'4 r | c4. c8 g4 r | g4. g8 d'4 r |
+    g,4. g8 d'4 r | e,4. e8 b'4 r | c4. c8 g4 r | d'8@cresc d d d d4 d4 |
+  }
+  kit { <>@p groove groove groove groove groove groove groove ss8@cresc ss ss ss ss ss hho4 | }
+}
+
+section Share {
+  vib { R | r2 g'8@p b d g | R | r2 a,8 c e a | R | }
+  gtr {
+    e''4.@mf d8 c4 e4 |
+    d4. c8 b2 |
+    b4. c8 b4 g4 |
+    a4. b8 c4 e4 |
+    d2. r4 |
+  }
+  keys {
+    <g c e>4.@p <g c e>8~ <g c e>2 |
+    <g b d>4. <g b d>8~ <g b d>2 |
+    <g b e>4. <g b e>8~ <g b e>2 |
+    <a c e>4. <a c e>8~ <a c e>2 |
+    <fis a d>4. <fis a d>8~ <fis a d>2 |
+  }
+  bs { c'4.@mp c8 g4 r | g4. g8 d'4 r | e,4. e8 b'4 r | a4. a8 e'4 r | d4. d8 a4 d4 | }
+  kit { <>@p ride ride ride ride groove }
+}
+
+section Secret {
+  vib {
+    b'2@mp g4 b4 |
+    c2 b4 a4 |
+    b2. r4 |
+    a4. g8 fis2 |
+    b2@decresc r2 |
+  }
+  gtr { R | R | R | R | R | }
+  keys { <g b e>1@p | <g c e>1 | <g b e>1 | <fis a dis>1 | <fis a dis>1 | }
+  bs { e4.@p e8 b'4 r | c4. c8 g4 r | e4. e8 b'4 r | b4. b8 fis'4 r | b,2 r2 | }
+  kit { <>@p half half half half R | }
+}
+
+section Typed {
+  vib { R | R | R | R | R | r4 d''4@mp g4 r | }
+  gtr {
+    e'8@mp g b g e g b g |
+    e8 g c g e2 |
+    d8 g b g d g b g |
+    d8 fis a fis d2 |
+    e8 g c g e g c e |
+    d2 b4 r |
+  }
+  keys { <g b e>1@p | <g c e>1 | <g b d>1 | <fis a d>1 | <g c e>1 | <g b d>1 | }
+  bs { e1@p | c'1 | g1 | d'1 | c1 | g2 r4 g4 | }
+  kit { R | R | R | R | R | r2 ss8@p ss hho4 | }
+}
+
+section Edit {
+  vib {
+    e''4.@mf fis8 g4 e4 |
+    fis4. g8 a2 |
+    b4. a8 g4 d4 |
+    e4. fis8 g2 |
+    g4. fis8 e4 g4 |
+    fis2@decresc a4 r |
+  }
+  gtr {
+    c''4.@mf d8 e4 c4 |
+    d4. e8 fis2 |
+    g4. fis8 d4 b4 |
+    b4. d8 e2 |
+    e4. d8 c4 e4 |
+    d2@decresc fis4 r |
+  }
+  keys {
+    <g c e>4.@mp <g c e>8~ <g c e>2 |
+    <fis a d>4. <fis a d>8~ <fis a d>2 |
+    <g b d>4. <g b d>8~ <g b d>2 |
+    <g b e>4. <g b e>8~ <g b e>2 |
+    <g c e>4. <g c e>8~ <g c e>2 |
+    <fis a d>4.@decresc <fis a d>8~ <fis a d>2 |
+  }
+  bs { c'4.@mf c8 g4 c4 | d4. d8 a4 d4 | g,4. g8 d'4 g,4 | e4. e8 b'4 e,4 | c'4. c8 g4 c4 | d8@decresc d d d d4 r4 | }
+  kit { <>@mp ride ride ride ride ride ss8@decresc ss ss ss hho4 r4 | }
+}
+
+section Install {
+  vib { d''2@mp b2 | R | e2 c2 | R | fis2 a,4 r | }
+  gtr { R | g'4.@mp a8 b4 r | R | g4. a8 c4 r | r2 d,8 fis a d | }
+  keys { <g b d>1@p | <g b d>1 | <g c e>1 | <g c e>1 | <fis a d>1 | }
+  bs { g4.@p g8 d'4 r | g,4. g8 d'4 r | c4. c8 g4 r | c4. c8 g4 r | d'4. d8 fis,4 r | }
+  kit { <>@p half half half half groove }
+}
+
+section Home {
+  vib { b'4.@mf c8 d4 g4 | fis4. e8 d2 | <b g>1 | }
+  gtr { g'4.@mf a8 b4 b4 | a4. g8 fis2 | <g, d b'>1 | }
+  keys { <g b d>4.@mp <g b d>8~ <g b d>2 | <fis a d>2 <fis c d>2 | <g b d>1 | }
+  bs { g4.@mp g8 d'4 r | d2 d,2 | g1 | }
+  kit { <>@mp ride R | R | }
+}
+
+form { ~Hook ~Ask ~Share ~Secret ~Typed ~Edit ~Install ~Home }
+
+score {
+  staff vib
+  staff gtr
+  staff keys
+  staff bs
+  staff kit
+}

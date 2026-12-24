@@ -231,10 +231,27 @@ async function replay(planUri: vscode.Uri): Promise<void> {
   };
   const hand = new Hand();
   let began: number | undefined; // when the scene being filmed started; undefined while no camera runs
+  // What is cut out of the scene moves its beginning, so that every later time is one of the film.
+  let filmedFrom: number | undefined;
+  let cuts: [from: number, to: number][] = [];
+  const waitAndCut = async (step: PlanStep): Promise<{ ok: boolean; message: string }> => {
+    const from = Date.now();
+    const answer = await askRecorder(step.index, 'rolling');
+    // Of three seconds (Awaited.Seen) some are left for what is found to be drawn.
+    const [first, last] = [1500, 1000];
+    const to = Date.now() - last;
+    if (answer.ok && to - from > first + 100) {
+      cuts.push([from + first, to]);
+      began! += to - from - first;
+      answer.message += `; ${((to - from - first) / 1000).toFixed(1)} s of it are cut out`;
+    }
+    return answer;
+  };
   const roll = async (scene: string): Promise<void> => {
     await mark(`${scene}.roll`, 'roll');
     await waitFor(vscode.Uri.joinPath(markers, `${scene}.rolling`), 60, `the camera did not start for scene '${scene}'`);
-    began = Date.now() + 200;
+    began = filmedFrom = Date.now() + 200;
+    cuts = [];
   };
   const finishScene = async (scene: string, seconds: number): Promise<void> => {
     if (began !== undefined) { await until(began + seconds * 1000 + 300); await hand.save(); }
@@ -243,8 +260,9 @@ async function replay(planUri: vscode.Uri): Promise<void> {
       await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(base, 'frames', `${scene}.times.json`), Buffer.from(JSON.stringify(hand.times)));
       hand.times = [];
     }
-    await mark(`${scene}.ready`, String(began ?? 'ready'));
-    began = undefined;
+    if (began !== undefined && cuts.length > 0) { await mark(`${scene}.cuts`, JSON.stringify(cuts)); }
+    await mark(`${scene}.ready`, String(filmedFrom ?? 'ready'));
+    began = filmedFrom = undefined;
     // The product may still be at work, and the clip is made on the same machine.
     await waitFor(vscode.Uri.joinPath(markers, `${scene}.ack`), 300,
       `recorder did not ack scene '${scene}'`);
@@ -268,6 +286,9 @@ async function replay(planUri: vscode.Uri): Promise<void> {
     } else if (step.gesture) {
       await hand.perform(step.gesture);
       await hand.save();
+    } else if (step.action === 'terminal.open') {
+      hand.openTerminal(step.strings[0], step.strings[1], step.strings.slice(2));
+      await until(Date.now() + 1000);
     } else if (step.action === 'vscode.command' && step.strings[0]) {
       await run(step);
       await until(Date.now() + 1000);
@@ -318,11 +339,17 @@ async function replay(planUri: vscode.Uri): Promise<void> {
           } else {
             message = await hand.perform(step.gesture, began!);
             // The camera of the film may go there: the recorder sees where it is.
-            if (step.gesture.action !== 'press') {
+            if (step.gesture.action !== 'press' && !hand.inTerminal) {
               const times = hand.times[hand.times.length - 1];
               await mark(`step-${step.index}.hand`, JSON.stringify([times[0], times[times.length - 1]]));
             }
           }
+        } else if (step.kind === 'do' && step.action === 'wait' && began !== undefined) {
+          ({ ok, message } = await waitAndCut(step));
+        } else if (step.kind === 'do' && step.action === 'terminal.open') {
+          hand.openTerminal(step.strings[0], step.strings[1], step.strings.slice(2));
+          message = `opened terminal "${step.strings[0]}"`;
+          if (began === undefined) { await until(Date.now() + 2000); }
         } else if (step.kind === 'do' && step.action === 'vscode.command' && step.strings[0]) {
           await run(step);
           message = `ran command ${step.strings[0]}`;

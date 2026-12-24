@@ -99,6 +99,7 @@ public static class Recorder
     //   markers/<scene>.rolling recorder: the camera runs
     //   markers/<scene>.ready   extension: scene is on screen; for one filmed, the
     //                           time it began (Unix milliseconds)
+    //   markers/<scene>.cuts    extension, before it: the waiting to cut out, from and to
     //   markers/<scene>.ack     recorder: screenshot taken, continue
     //   markers/done            extension: replay finished
     //   markers/failed          extension: replay stopped, message inside
@@ -172,6 +173,7 @@ public static class Recorder
             if (step.Action == "wait")
             {
                 if (Awaited.Of(step.Text) is not { } awaited) return new(false, "not written in a form that can be done");
+                var rolling = Written(Path.Combine(markers, $"step-{step.Index}.request")) == "rolling"; // the camera runs
                 while (true)
                 {
                     Place? there; string? missing;
@@ -179,7 +181,7 @@ public static class Recorder
                     try { (there, missing) = camera.Find(awaited); }
                     catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or System.Net.WebSockets.WebSocketException) { (there, missing) = (null, "the window did not answer: " + ex.Message); }
                     if (there is not null) return new(true, FormattableString.Invariant($"\"{awaited.Text}\" was there after {looking.Elapsed.TotalSeconds:0} s"));
-                    if (looking.Elapsed > Awaited.Longest) return new(false, missing!);
+                    if (looking.Elapsed > (rolling ? Awaited.LongestFilmed : Awaited.Longest)) return new(false, missing!);
                     Thread.Sleep(500);
                 }
             }
@@ -278,7 +280,9 @@ public static class Recorder
                 {
                     if (!long.TryParse(Written(Path.Combine(markers, scene + ".ready")), out var began)) continue;
                     var seconds = board.Scenes.First(s => s.Name == scene).DurationSeconds ?? 0;
-                    if (camera!.Stop(DateTimeOffset.FromUnixTimeMilliseconds(began), seconds) is { } lost) return (false, lost);
+                    var cutFile = Path.Combine(markers, scene + ".cuts");
+                    var cuts = File.Exists(cutFile) ? JsonSerializer.Deserialize<long[][]>(Written(cutFile))!.Select(c => new Cut(c[0], c[1])).ToList() : [];
+                    if (camera!.Stop(DateTimeOffset.FromUnixTimeMilliseconds(began), seconds, cuts) is { } lost) return (false, lost);
                 }
                 else
                 {

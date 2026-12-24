@@ -417,6 +417,12 @@ Assert(heardGraph.Contains("[2:a]") && heardGraph.Contains("atrim=8:") && heardG
     "the music is silent while a scene plays something");
 Assert(Model.Build(Parser.Parse("film demo\nscene a 5s\n  do right-click \"song.mp3\"\n")).Scenes[0].FindAll("do").Select(Gesture.Of).Single()
     is { Action: "right-click", Text: "song.mp3", InWindow: true }, "a right-click is a gesture in the window");
+var waiting = Model.Build(Parser.Parse("film demo\n  title \"t\"\nscene a 14s\n  claim \"c\"\n  show editor\n  do go to terminal \"AI\"\n  do type \"hello\"\n  do wait for \"x\" in editor\n  do press \"enter\"\n  do wait for \"y\" in editor\n"));
+var timed = Gesture.In(waiting.Scenes[0]);
+Assert(timed.Count == 3 && timed[0] is { Action: "go", Target: "to terminal", Text: "AI" } && timed[1].Pause == 0
+    && timed[2] is { Pause: Awaited.Seen, After: Awaited.Seen + Awaited.Read }, "what is waited for in a scene has its time");
+var slots = GestureTiming.Schedule(timed, 14);
+Assert(slots[2][0] - slots[1][^1] >= Awaited.Seen && slots[2][^1] <= 14 - Awaited.Seen - Awaited.Read, "the scene leaves time for what is waited for");
 Assert(Awaited.Of("wait for \"ready\" in editor") is { Text: "ready", Target: "editor" } && Awaited.Of("wait \"ready\"") is null
     && Has("film demo\nscene open 4s\n  do wait \"ready\"\n  show title\n", "ripresa190"), "wait for a text");
 Assert(Has("film demo\nscene open 4s\n  play\n  show title\n", "ripresa156"), "play without a file errors");

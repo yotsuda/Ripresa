@@ -5,6 +5,7 @@ namespace Ripresa.Core;
 
 // What a hand does in the editor while the camera runs:
 //   select "text" | select line "text" | go after "text" | go before "text"
+//   go to terminal "name"
 //   type "text"   | press "ctrl+shift+up" [4 times]
 //   point at [column] "text" [in preview | in editor]
 //   click "text" [beside "text"] [in preview | in editor]
@@ -16,11 +17,26 @@ namespace Ripresa.Core;
 // the product itself draws.
 public sealed record Gesture(string Action, string? Target, string Text, int Times, bool Column = false, string? Beside = null, string? From = null)
 {
+    // Seconds of waiting that are seen before it: `do wait for` stands between it and the gesture before.
+    public double Pause { get; init; }
+    // Of a scene's last one: what it brings about is waited for, and then read.
+    public double After { get; init; }
+
+    public static List<Gesture> In(Scene scene)
+    {
+        var (all, waits) = (new List<Gesture>(), 0);
+        foreach (var clause in scene.FindAll("do"))
+            if (Of(clause) is { } gesture) { all.Add(gesture with { Pause = waits * Awaited.Seen }); waits = 0; }
+            else if (all.Count > 0 && Awaited.Of(clause.RestText) is not null) waits++;
+        if (waits > 0) all[^1] = all[^1] with { After = waits * Awaited.Seen + Awaited.Read };
+        return all;
+    }
+
     public static readonly IReadOnlySet<string> Actions =
         new HashSet<string> { "select", "go", "type", "press", "point", "click", "right-click", "choose" };
 
     private static readonly Regex Form = new(
-        """^(?:(select)(?: (line))?|(go) (after|before)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
+        """^(?:(select)(?: (line))?|(go) (after|before|to terminal)|(type)|(press)) ("(?:[^"\\]|\\.)*")(?: (\d+) times)?$""");
 
     private static readonly Regex Pointing = new(
         """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
@@ -67,10 +83,14 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
 }
 
 // `do wait for "text" [in preview | in editor]`: nothing goes on until the window
-// shows it. Written before a scene's first gesture it is not in the film.
+// shows it. Written before a scene's first gesture it is not in the film. After one, the
+// film shows how the waiting begins and how it ends, and what is between is cut out.
 public static class Awaited
 {
     public static readonly TimeSpan Longest = TimeSpan.FromMinutes(14);
+    public static readonly TimeSpan LongestFilmed = TimeSpan.FromMinutes(2);
+    public const double Read = 2.5;              // seconds left for what a scene ends with
+    public const double Seen = 3;                // seconds of the film a wait takes at most (extension.ts too)
 
     public static Gesture? Of(string rest) =>
         Regex.Match(rest.Trim(), """^wait for ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""") is { Success: true } m
@@ -93,14 +113,14 @@ public static class GestureTiming
     public static double Beat(IReadOnlyList<Gesture> gestures, double sceneSeconds)
     {
         var beats = gestures.Sum(Beats);
-        return beats <= 0 ? Longest : Math.Clamp((sceneSeconds - Lead - Tail) / beats, 0.02, Longest);
+        return beats <= 0 ? Longest : Math.Clamp((sceneSeconds - Lead - Tail - gestures.Sum(g => g.Pause + g.After)) / beats, 0.02, Longest);
     }
 
     // The times of a scene's gestures: the real ones when its take in
     // `framesDirectory` has them, else the planned ones.
     public static (IReadOnlyList<IReadOnlyList<double>> Times, bool Real) Of(Scene scene, string? framesDirectory)
     {
-        var planned = Schedule(scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList(), scene.DurationSeconds ?? 0);
+        var planned = Schedule(Gesture.In(scene), scene.DurationSeconds ?? 0);
         var file = framesDirectory is null ? null : Path.Combine(framesDirectory, scene.Name + ".times.json");
         return planned.Count > 0 && File.Exists(file)
             && JsonSerializer.Deserialize<List<List<double>>>(File.ReadAllText(file)) is { } real
@@ -115,6 +135,7 @@ public static class GestureTiming
         var all = new List<IReadOnlyList<double>>();
         foreach (var gesture in gestures)
         {
+            at += gesture.Pause;
             var (count, step) = gesture.Action switch
             {
                 "type" => (gesture.Text.Length, beat * Character),

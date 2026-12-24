@@ -107,7 +107,7 @@ public static class Renderer
     private static readonly string[] TypingKeys = ["enter", "escape", "tab", "backspace", "delete"];
     private static List<ShownKey> KeysOf(Scene scene, string framesDirectory)
     {
-        var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+        var gestures = Gesture.In(scene);
         var beat = GestureTiming.Beat(gestures, scene.DurationSeconds ?? 0);
         var (times, _) = GestureTiming.Of(scene, framesDirectory);
         return gestures.Zip(times)

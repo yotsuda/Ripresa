@@ -56,9 +56,10 @@ public static class Check
                     $"Scene '{scene.Name}' has no duration. Write e.g. 'scene {scene.Name} 4s'."));
 
             var claim = scene.Find("claim");
-            if (claim is not null && scene.Find("expect") is null)
+            // What a scene waits for after doing something is seen in the window, or it is not filmed.
+            if (claim is not null && scene.Find("expect") is null && Gesture.In(scene).All(g => g.Pause + g.After == 0))
                 diags.Add(At(claim.Node, "ripresa140", Severity.Error,
-                    "This scene claims something but never checks the screen shows it. Add an 'expect' clause."));
+                    "This scene claims something but never checks the screen shows it. Add an 'expect' clause, or wait for what it brings about."));
             if (claim is not null && scene.Find("show") is null)
                 diags.Add(At(claim.Node, "ripresa141", Severity.Warning,
                     "Claim without a 'show' clause: what is on screen while this is claimed?"));
@@ -112,12 +113,14 @@ public static class Check
                 {
                     if (Gesture.Of(action) is not { } gesture)
                         diags.Add(At(action.Node, "ripresa190", Severity.Error,
-                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
+                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", go to terminal \"name\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
                     else if (gesture.ChoosesPlace) chosen = true;
                     else if (!chosen && !gesture.InWindow)
                         diags.Add(At(action.Node, "ripresa191", Severity.Error,
                             $"Where? Choose the place in this scene first: do select \"...\" or do go after \"...\". A scene is filmed again on its own."));
                 }
+                if (verb == "terminal.open" && action.Tokens.Count(x => x.Kind == SyntaxKind.StringLiteral) < 2)
+                    diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: terminal.open \"name\" \"program\" \"argument\" …"));
                 if (verb == "wait" && Awaited.Of(action.RestText) is null)
                     diags.Add(At(action.Node, "ripresa190", Severity.Error, "Write it as: wait for \"text\" in editor, or in preview."));
                 if (Regex.IsMatch(action.RestText, @"\bat\s+\d+\s*,\s*\d+"))
@@ -125,7 +128,7 @@ public static class Check
                         "Coordinate click. Name the target instead; coordinates break when the product moves."));
             }
 
-            var gestures = scene.FindAll("do").Select(Gesture.Of).OfType<Gesture>().ToList();
+            var gestures = Gesture.In(scene);
             if (gestures.Count > 0 && scene.DurationSeconds is { } filmed and > 0
                 && GestureTiming.Beat(gestures, filmed) < 0.35)
                 diags.Add(At(scene.Node, "ripresa192", Severity.Warning,
