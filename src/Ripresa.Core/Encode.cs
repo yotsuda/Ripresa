@@ -3,32 +3,48 @@ using System.Text;
 
 namespace Ripresa.Core;
 
-// The ffmpeg filter graph of one format: every scene becomes one stream
-// [v<i>] of the format's size. A scene is a recorded clip, a real screenshot,
+// The ffmpeg filter graphs of one format: every scene becomes one stream [v] of
+// the format's size, by itself (Parts.cs puts them together). A scene is a recorded clip, a real screenshot,
 // or a storyboard card. The card is drawn by ffmpeg itself (drawbox and
 // drawtext), because many ffmpeg builds cannot read SVG.
 //
 // Coordinates are given for 1280x720 and scaled to the format's size.
 public sealed class SceneEncoder(int width, int height, string textDirectory, string? fontFile, string? latinFontFile = null)
 {
-    private int _texts;
-
     // The ffmpeg input of a scene.
     public string Input(TimelineScene scene) =>
         (scene.ClipFile ?? scene.FrameFile) is { } file
             ? $"-i \"{file}\" "
             : $"-f lavfi -t {N(scene.Seconds)} -i color=c=0x101418:s={width}x{height}:r=30 ";
 
-    // The filters that turn input <index> into [v<index>].
-    public string Filters(int index, Timeline timeline, TimelineScene scene)
+    // The filters that turn the scene's input into [v], and, when a scene of the
+    // window follows, its last picture into [last].
+    public string Filters(int index, Timeline timeline)
     {
-        if (scene.ClipFile is not null || scene.FrameFile is not null) return Filmed(index, timeline, scene);
+        var scene = timeline.Scenes[index];
+        if (IsFilmed(timeline, index)) return Filmed(index, timeline, scene, melting: false);
         if (scene.IsTitle)
-            return $"{Ground(index, scene.Seconds, null)}[{index}:v][g{index}]overlay=format=rgb{TitleCard(timeline, scene)}{Out}[v{index}];";
+            return $"{Ground(scene.Seconds, null)}[0:v][g]overlay=format=rgb{TitleCard(timeline, scene)}{Out}[v]";
         var fade = $",setsar=1,fps=30,format=yuv420p,fade=t=in:st=0:d=0.4," +
                    $"fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.4))}:d=0.4";
-        return $"[{index}:v]null{Card(timeline, scene)}{fade}{CaptionBand(scene)}{Typing(scene)}{Cursor(index, scene)}";
+        return $"[0:v]null{Card(timeline, scene)}{fade}{CaptionBand(scene)}{Typing(scene)}{Cursor(scene)}";
     }
+
+    // The same with the last picture of the scene before, input 1, melting away over
+    // it. Right for the first MeltFrames only: after them the two are the same.
+    public string MeltingFilters(int index, Timeline timeline) =>
+        Filmed(index, timeline, timeline.Scenes[index], melting: true);
+
+    private const double Melt = 0.35;
+    public static readonly int MeltFrames = (int)Math.Ceiling(Melt * 30);
+
+    public static int Frames(TimelineScene scene) => Math.Max(1, (int)Math.Round(scene.Seconds * 30));
+
+    // Whether a scene is of the window and follows one that is.
+    public static bool GoesOn(Timeline timeline, int index) => IsFilmed(timeline, index) && IsFilmed(timeline, index - 1);
+
+    private static bool IsFilmed(Timeline timeline, int i) =>
+        i >= 0 && i < timeline.Scenes.Count && (timeline.Scenes[i].ClipFile ?? timeline.Scenes[i].FrameFile) is not null;
 
     // Everything ends in the one form every player knows.
     public const string Bt709 = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p," +
@@ -40,43 +56,40 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // camera moves inside the window. No synthetic cursor.
     // Scenes of the window that follow each other are one picture: nothing fades but
     // what is different, for a moment, and the camera goes on from where it is.
-    private string Filmed(int index, Timeline timeline, TimelineScene scene)
+    private string Filmed(int index, Timeline timeline, TimelineScene scene, bool melting)
     {
-        const double melt = 0.35;
-        bool IsFilmed(int i) => i >= 0 && i < timeline.Scenes.Count && (timeline.Scenes[i].ClipFile ?? timeline.Scenes[i].FrameFile) is not null;
-        var (goesOn, stays) = (IsFilmed(index - 1), IsFilmed(index + 1));
+        var (goesOn, stays) = (GoesOn(timeline, index), GoesOn(timeline, index + 1));
         CameraMove.Shot? before = null;
-        for (var i = index; i > 0 && IsFilmed(i - 1); i--)
-            if (i == 1 || !IsFilmed(i - 2))
+        for (var i = index; i > 0 && IsFilmed(timeline, i - 1); i--)
+            if (i == 1 || !IsFilmed(timeline, i - 2))
                 for (var k = i - 1; k < index; k++)
                     before = CameraMove.Shots(timeline.Scenes[k].Camera, timeline.Scenes[k].Seconds, before)[^1];
         var (x, y, w, h) = Window;
-        var frames = Math.Max(1, (int)Math.Round(scene.Seconds * 30));
+        var frames = Frames(scene);
         var still = scene.ClipFile is null ? $"loop=loop={frames - 1}:size=1:start=0,setpts=N/30/TB," : "";
         const int r = 14;
         var radius = X(r);
-        return Ground(index, scene.Seconds, Window) +
+        return Ground(scene.Seconds, Window) +
             $"color=c=black:s={w}x{h}:r=30:d=0.1,format=gray,trim=end_frame=1,geq=lum='255*clip({radius}+0.5-hypot(" +
             $"max(max({radius}-X,X-(W-1-{radius})),0),max(max({radius}-Y,Y-(H-1-{radius})),0)),0,1)'," +
-            $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}[m{index}];" +
+            $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}[m];" +
             // The window's own frame is cut off. Twice the size: the camera moves by less than a pixel.
-            $"[{index}:v]{still}crop=iw-6:ih-6:3:3,fps=30,tpad=stop_mode=clone:stop_duration={N(scene.Seconds)}," +
+            $"[0:v]{still}crop=iw-6:ih-6:3:3,fps=30,tpad=stop_mode=clone:stop_duration={N(scene.Seconds)}," +
             $"trim=end_frame={frames},setpts=PTS-STARTPTS," +
-            $"scale={w * 2}:{h * 2}:force_original_aspect_ratio=decrease,pad={w * 2}:{h * 2}:(ow-iw)/2:(oh-ih)/2:color=0x181818,setsar=1{Marks(index, scene, w * 2, h * 2)}{Pointer(index, scene, w * 2, h * 2)}," +
-            $"{CameraMove.Filter(scene.Camera, scene.Seconds, before)}:d=1:s={w}x{h}:fps=30,format=rgba[p{index}];" +
-            $"[p{index}][m{index}]alphamerge" + (goesOn ? "" : ",fade=t=in:st=0:d=0.3:alpha=1") +
-            (stays ? $",split[w{index}][z{index}];" : $",fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1[w{index}];") +
-            // The last picture of the scene before lies over this one and goes away.
-            (goesOn ? $"[z{index - 1}]trim=start_frame={Math.Max(1, (int)Math.Round(timeline.Scenes[index - 1].Seconds * 30)) - 1},setpts=PTS-STARTPTS," +
-                $"loop=loop=-1:size=1,trim=duration={N(melt)},fade=t=out:st=0:d={N(melt)}:alpha=1[y{index}];" : "") +
-            $"[g{index}][w{index}]overlay={x}:{y}:format=rgb" +
-            (goesOn ? $"[u{index}];[u{index}][y{index}]overlay={x}:{y}:format=rgb:eof_action=pass" : "") +
-            $"{Caption(scene)}{Keys(scene)}{Out}[v{index}];";
+            $"scale={w * 2}:{h * 2}:force_original_aspect_ratio=decrease,pad={w * 2}:{h * 2}:(ow-iw)/2:(oh-ih)/2:color=0x181818,setsar=1{Marks(scene, w * 2, h * 2)}{Pointer(scene, w * 2, h * 2)}," +
+            $"{CameraMove.Filter(scene.Camera, scene.Seconds, before)}:d=1:s={w}x{h}:fps=30,format=rgba[p];" +
+            $"[p][m]alphamerge" + (goesOn ? "" : ",fade=t=in:st=0:d=0.3:alpha=1") +
+            (!stays ? $",fade=t=out:st={N(Math.Max(0, scene.Seconds - 0.3))}:d=0.3:alpha=1[w];"
+                : melting ? "[w];" : $",split[w][z];[z]trim=start_frame={frames - 1}[last];") +
+            (melting ? $"[1:v]format=rgba,loop=loop=-1:size=1,setpts=N/30/TB,trim=duration={N(Melt)},fade=t=out:st=0:d={N(Melt)}:alpha=1[y];" : "") +
+            $"[g][w]overlay={x}:{y}:format=rgb" +
+            (melting ? $"[u];[u][y]overlay={x}:{y}:format=rgb:eof_action=pass" : "") +
+            $"{Caption(scene)}{Keys(scene)}{Out}[v]";
     }
 
     // What is pointed at stays as it is inside a frame, and the rest of the window
     // is darkened. Drawn on the window's picture, so it goes with the camera.
-    private static string Marks(int index, TimelineScene scene, int w, int h)
+    private static string Marks(TimelineScene scene, int w, int h)
     {
         var all = new StringBuilder();
         foreach (var (mark, k) in (scene.Marks ?? []).Select((m, k) => (m, k)))
@@ -87,11 +100,11 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
             // How far a pixel is from the frame's inner edge.
             var far = $"hypot(max(abs(X-{N(cx)})-{N(hw - radius)},0),max(abs(Y-{N(cy)})-{N(hh - radius)},0))-{radius}";
             string Lit(int value) => $"'if(lt({far},{line}),{value},0)'";
-            all.Append($"[q{index}_{k}];color=c=black:s={w}x{h}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
+            all.Append($"[q{k}];color=c=black:s={w}x{h}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
                 $"geq=r={Lit(255)}:g={Lit(196)}:b={Lit(45)}:a='if(lt({far},0),0,if(lt({far},{line}),255,115))'," +
                 $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}," +
-                $"fade=t=in:st={N(mark.From)}:d=0.25:alpha=1,fade=t=out:st={N(Math.Max(mark.From, mark.To - 0.25))}:d=0.25:alpha=1[k{index}_{k}];" +
-                $"[q{index}_{k}][k{index}_{k}]overlay=format=auto:enable='between(t,{N(mark.From)},{N(mark.To)})'");
+                $"fade=t=in:st={N(mark.From)}:d=0.25:alpha=1,fade=t=out:st={N(Math.Max(mark.From, mark.To - 0.25))}:d=0.25:alpha=1[k{k}];" +
+                $"[q{k}][k{k}]overlay=format=auto:enable='between(t,{N(mark.From)},{N(mark.To)})'");
         }
         return all.ToString();
     }
@@ -99,7 +112,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // The mouse: an arrow that goes to where the window was clicked and is there in
     // time, and a ring at the moment it is pressed. The recording has no pointer of
     // its own, for nobody's hand was on the mouse.
-    private static string Pointer(int index, TimelineScene scene, int w, int h)
+    private static string Pointer(TimelineScene scene, int w, int h)
     {
         if (scene.Clicks is not { Count: > 0 } clicks) return "";
         const int size = 124, ring = 200;
@@ -125,16 +138,16 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         foreach (var (click, k) in clicks.Select((c, k) => (c, k)))
         {
             var edge = $"abs(hypot(X-{ring / 2},Y-{ring / 2})-14-T*170)";
-            all.Append($"[r{index}_{k}];color=c=black:s={ring}x{ring}:r=30:d={N(ringSeconds)},format=gbrap," +
-                $"geq=r=255:g=196:b=45:a='255*clip(5.5-{edge},0,1)*(1-T/{N(ringSeconds)})',setpts=PTS+{N(click.At)}/TB[o{index}_{k}];" +
-                $"[r{index}_{k}][o{index}_{k}]overlay=x={N(click.X * w - ring / 2)}:y={N(click.Y * h - ring / 2)}:format=auto:eof_action=pass" +
+            all.Append($"[r{k}];color=c=black:s={ring}x{ring}:r=30:d={N(ringSeconds)},format=gbrap," +
+                $"geq=r=255:g=196:b=45:a='255*clip(5.5-{edge},0,1)*(1-T/{N(ringSeconds)})',setpts=PTS+{N(click.At)}/TB[o{k}];" +
+                $"[r{k}][o{k}]overlay=x={N(click.X * w - ring / 2)}:y={N(click.Y * h - ring / 2)}:format=auto:eof_action=pass" +
                 $":enable='between(t,{N(click.At)},{N(click.At + ringSeconds)})'");
         }
-        return all + $"[a{index}];color=c=black:s={size}x{size}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
+        return all + $"[a];color=c=black:s={size}x{size}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
             $"geq=r={white}:g={white}:b={white}:a='255*clip(0.5+(1.1-({far}))*{N(unit)},0,1)'," +
             $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}," +
-            $"fade=t=in:st={N(from)}:d=0.2:alpha=1,fade=t=out:st={N(to - 0.25)}:d=0.25:alpha=1[n{index}];" +
-            $"[a{index}][n{index}]overlay=x='{Along(c => c.X * w, (clicks[0].X - 0.1) * w)}-{N(2 * unit)}'" +
+            $"fade=t=in:st={N(from)}:d=0.2:alpha=1,fade=t=out:st={N(to - 0.25)}:d=0.25:alpha=1[n];" +
+            $"[a][n]overlay=x='{Along(c => c.X * w, (clicks[0].X - 0.1) * w)}-{N(2 * unit)}'" +
             $":y='{Along(c => c.Y * h, (clicks[0].Y + 0.2) * h)}-{N(2 * unit)}':format=auto:enable='between(t,{N(from)},{N(to)})'";
     }
 
@@ -150,13 +163,13 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
         }
     }
 
-    // [g<index>]: the ground, with the shadow of the window that stands on it.
-    private string Ground(int index, double seconds, (int X, int Y, int W, int H)? window) =>
+    // [g]: the ground, with the shadow of the window that stands on it.
+    private string Ground(double seconds, (int X, int Y, int W, int H)? window) =>
         // An end outside the picture would be put somewhere by chance, elsewhere in every scene.
         $"gradients=s={width}x{height}:c0=0x2a3f73:c1=0x0c1020:nb_colors=2:x0=0:y0=0:x1={width - 1}:y1={height - 1}:speed=0.00001:r=30:d=0.1," +
         "trim=end_frame=1" + (window is not { } w ? "" :
             $",drawbox=x={w.X - X(3)}:y={w.Y + Y(8)}:w={w.W + X(6)}:h={w.H + Y(6)}:color=black@0.6:t=fill,gblur=sigma={X(14)}") +
-        $",loop=loop=-1:size=1,trim=duration={N(seconds)}[g{index}];";
+        $",loop=loop=-1:size=1,trim=duration={N(seconds)}[g];";
 
     private int X(double x) => (int)Math.Round(x * width / 1280);
     private int Y(double y) => (int)Math.Round(y * height / 720);
@@ -169,7 +182,8 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     private string Text(string text, double maxSize, double maxWidth, string color, string x, int centerY,
         string more = "")
     {
-        var file = Path.GetFullPath(Path.Combine(textDirectory, $"text-{_texts++:D2}.txt"));
+        // Named by what it says, so that the same filters mean the same picture.
+        var file = Path.GetFullPath(Path.Combine(textDirectory, $"text-{Freshness.StoryboardHash(text)[..12]}.txt"));
         File.WriteAllText(file, text);
         var face = text.All(c => c < 0x250 || c is >= '\u2010' and <= '\u2026' or >= '←' and <= '↓') ? latinFontFile ?? fontFile : fontFile;
         var font = face is null ? "" : $":fontfile={FilterPath(face)}";
@@ -241,7 +255,7 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
     // A cursor that travels to the shown surface, then a ring that grows for
     // 0.4 s. drawbox cannot move with time (its `t` is the line's thickness),
     // so the cursor is an overlay and the ring is a few boxes, each shown in turn.
-    private string Cursor(int index, TimelineScene scene)
+    private string Cursor(TimelineScene scene)
     {
         var (tx, ty) = scene.Show switch
         {
@@ -259,9 +273,9 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
                 $":color=white@0.7:t=3:enable='between(t,{N(travel + i * 0.1)},{N(travel + i * 0.1 + 0.099)})'");
         }
         var progress = $"min(t/{N(travel)},1)";
-        return $"{ring}[b{index}];color=c=white:s=18x18:r=30:d={N(scene.Seconds)}[c{index}];" +
-               $"[b{index}][c{index}]overlay=x='{X(120)}+({X(tx)}-{X(120)})*{progress}'" +
-               $":y='{Y(560)}+({Y(ty)}-{Y(560)})*{progress}':eof_action=pass{Out}[v{index}];";
+        return $"{ring}[b];color=c=white:s=18x18:r=30:d={N(scene.Seconds)}[c];" +
+               $"[b][c]overlay=x='{X(120)}+({X(tx)}-{X(120)})*{progress}'" +
+               $":y='{Y(560)}+({Y(ty)}-{Y(560)})*{progress}':eof_action=pass{Out}[v];";
     }
 
     // The font size at which the text is no wider than maxWidth. An estimate:

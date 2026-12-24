@@ -209,12 +209,14 @@ switch (args[0])
         string? eventsPath = null;
         string? screenshotsDir = null;
         string? formatName = null;
+        var withGif = false;
         for (var i = 2; i < args.Length; i++)
         {
             if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
             else if (args[i] == "--events" && i + 1 < args.Length) eventsPath = args[++i];
             else if (args[i] == "--frames" && i + 1 < args.Length) screenshotsDir = args[++i];
             else if (args[i] == "--format" && i + 1 < args.Length) formatName = args[++i];
+            else if (args[i] == "--gif") withGif = true;
             else { Console.Error.WriteLine($"unknown option '{args[i]}'"); return 2; }
         }
         var events = eventsPath is null ? [] : Freshness.ReadEvents(File.ReadAllText(eventsPath));
@@ -241,26 +243,16 @@ switch (args[0])
         Directory.CreateDirectory(framesDir);
         File.WriteAllText(Path.Combine(formatOutDir, "timeline.json"), timeline.ToJson());
         File.WriteAllText(Path.Combine(formatOutDir, "preview.html"), Renderer.PreviewHtml(timeline));
-        var inputs = new StringBuilder();
-        var labels = new StringBuilder();
-        var sceneFilters = new StringBuilder();
         var encoder = new SceneEncoder(W, H, framesDir, CaptionFont(), LatinFont());
         for (var i = 0; i < timeline.Scenes.Count; i++)
-        {
-            var scene = timeline.Scenes[i];
-            File.WriteAllText(Path.Combine(framesDir, $"{i:D2}-{scene.Name}.svg"),
-                Renderer.FrameSvg(timeline, scene, W, H));
-            inputs.Append(encoder.Input(scene));
-            labels.Append($"[v{i}]");
-            sceneFilters.Append(encoder.Filters(i, timeline, scene));
-        }
-        var filter = $"{sceneFilters}{labels}concat=n={timeline.Scenes.Count}:v=1:a=0[vcat]";
+            File.WriteAllText(Path.Combine(framesDir, $"{i:D2}-{timeline.Scenes[i].Name}.svg"),
+                Renderer.FrameSvg(timeline, timeline.Scenes[i], W, H));
         var mp4 = Path.GetFullPath(Path.Combine(formatOutDir, timeline.Film + "-" + format.Name + ".mp4"));
         var gif = Path.GetFullPath(Path.Combine(formatOutDir, timeline.Film + "-" + format.Name + ".gif"));
         // Audio for narrated formats: TTS per voice line at its scene
         // start, music ducked underneath, loudness normalised. Silent
         // formats stay silent. Missing TTS is said out loud.
-        var videoFilter = filter;
+        var audioFilter = "";
         var audioArgs = "";
         var audioMap = "";
         if (!format.Silent)
@@ -315,9 +307,9 @@ switch (args[0])
                 if (effective.HasAudio)
                 {
                     var graph = AudioPlanner.FilterGraph(effective,
-                        timeline.TotalSeconds, timeline.Scenes.Count);
+                        timeline.TotalSeconds, 1);
                     audioArgs = audioInputs.ToString();
-                    filter += ";" + graph;
+                    audioFilter = $"-filter_complex \"{graph}\" ";
                     // The picture sets the length: narration that ends early must not cut it.
                     audioMap = FormattableString.Invariant($" -map \"[aout]\" -c:a aac -b:a 192k -ar 48000 -ac 2 -t {timeline.TotalSeconds:0.###}");
                     Console.WriteLine($"audio: {lines.Count} narration line(s)" +
@@ -327,9 +319,17 @@ switch (args[0])
             }
         }
         File.Delete(VideoManifest.PathFor(mp4)); // until the new video is complete, there is none
-        var ffmpegFound = true;
-        var encoded = RunFfmpeg($"-y {inputs}{audioArgs}-filter_complex \"{filter};[vcat]fps=30[v]\" -map \"[v]\"{audioMap} -c:v libx264 -crf 18 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv -movflags +faststart \"{mp4}\"", out ffmpegFound)
-                   && RunFfmpeg($"-y {inputs}-filter_complex \"{videoFilter};[vcat]fps=8,scale='min(800,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle[v]\" -map \"[v]\" -loop 0 \"{gif}\"", out ffmpegFound);
+        var encoded = false;
+        var ffmpegFound = FfmpegVersion() is not null;
+        if (FfmpegVersion() is { } version)
+        {
+            // The pictures scene by scene, only what looks different; then all of it with the sound.
+            var parts = new SceneParts(encoder, timeline, Path.Combine(formatOutDir, "parts", format.Name), version,
+                arguments => RunFfmpeg(arguments, out _)).Make(Console.WriteLine);
+            encoded = parts is not null
+                && RunFfmpeg($"-y -f concat -safe 0 -i \"{parts}\" {audioArgs}{audioFilter}-map 0:v{audioMap} -c:v copy -movflags +faststart \"{mp4}\"", out _)
+                && (!withGif || RunFfmpeg($"-y -i \"{mp4}\" -filter_complex \"[0:v]fps=8,scale='min(800,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle[v]\" -map \"[v]\" -loop 0 \"{gif}\"", out _));
+        }
         encodeFailed |= !encoded && ffmpegFound;
         if (encoded)
         {
@@ -343,13 +343,14 @@ switch (args[0])
                 Path.GetFileName(mp4), Path.GetFileName(withMp3)).Write(mp4);
         }
         if (encoded && format.MaxBytes is { } budget)
-            foreach (var output in new[] { mp4, gif })
+            foreach (var output in withGif ? new[] { mp4, gif } : [mp4])
                 if (new FileInfo(output).Length > budget)
                     Console.WriteLine($"warning: {Path.GetFileName(output)} is " +
                         $"{new FileInfo(output).Length / 1024 / 1024.0:0.0}MB, over the {budget / 1024 / 1024}MB budget of format '{format.Name}'. " +
                         "Shorten scenes, lower fps, or raise the budget deliberately.");
         Console.WriteLine(encoded
-            ? $"encoded: {mp4} ({new FileInfo(mp4).Length / 1024} KB), {gif} ({new FileInfo(gif).Length / 1024} KB)"
+            ? $"encoded: {mp4} ({new FileInfo(mp4).Length / 1024} KB)" + (withGif ? $", {gif} ({new FileInfo(gif).Length / 1024} KB)"
+                : File.Exists(gif) ? $"\n{gif} is of an earlier film; --gif makes it anew" : "")
             : ffmpegFound
             ? "ffmpeg failed (its message is above); no video for this format."
             : "ffmpeg not found; timeline, preview and frames are ready to encode elsewhere.");
@@ -395,6 +396,13 @@ static string? CaptionFont()
 // For captions all in Latin letters, which look poor in a Japanese face.
 static string? LatinFont() => new[] { "C:/Windows/Fonts/seguisb.ttf", "/System/Library/Fonts/HelveticaNeue.ttc",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }.FirstOrDefault(File.Exists);
+
+// The first line ffmpeg says of itself, or null when there is no ffmpeg.
+static string? FfmpegVersion()
+{
+    try { return Processes.Run("ffmpeg", ["-version"], TimeSpan.FromSeconds(20)).Output.Split('\n')[0].Trim(); }
+    catch (System.ComponentModel.Win32Exception) { return null; }
+}
 
 static bool RunFfmpeg(string arguments, out bool found)
 {

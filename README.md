@@ -47,7 +47,9 @@ Ripresa（リプレーザ）はイタリア語で「撮影」「再開・撮り�
 - `src/Ripresa.Core/Render.cs` — レンダラ。絵コンテとイベントログから
   タイムライン (`timeline.json`) を作り、場面ごとのフレームカード
   (SVG、字幕と撮影の証拠入り)、アニメーションする HTML プレビュー、
-  ffmpeg があれば MP4 と無音ループ GIF を出す。
+  ffmpeg があれば MP4 を出す (`--gif` で無音ループ GIF も)。
+  動画は場面ごとに作って (`Parts.cs`、出力先の `parts/`) つなぐので、
+  作り直すのは前回と見た目が変わる場面だけ。音だけの変更なら絵は描き直さない。
   `render --frames <dir>` で実画面を取り込める: 外部レコーダが場面ごとに
   `<場面名>.png` (または `NN-<場面名>.png`、jpg/webp 可) を置くと、
   その場面だけ実スクリーンショットに差し替わり、1280x720 への
@@ -140,8 +142,8 @@ Ripresa（リプレーザ）はイタリア語で「撮影」「再開・撮り�
 - `src/Ripresa.Cli` — `ripresa check <file>`、
   `ripresa preview <file> [out.html]` (絵コンテ／タイムライン表示)、
   `ripresa shoot <file> --out <dir> [--dry-run]` (撮影プラン実行)、
-  `ripresa render <file> --out <dir> [--events events.jsonl]`
-  (タイムライン・プレビュー・MP4/GIF)。
+  `ripresa render <file> --out <dir> [--events events.jsonl] [--gif]`
+  (タイムライン・プレビュー・MP4、`--gif` で GIF も)。
 - `editors/vscode` — VS Code 拡張。シンタックスハイライト、
   言語サーバー (拡張に同梱)、絵コンテのプレビュー
   (エディタ右上のボタンか Ctrl+K V)。プレビューは形式ごとに再生でき、

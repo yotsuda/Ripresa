@@ -612,8 +612,8 @@ var cardFilm = Renderer.Compile(Model.Build(Parser.Parse(
     "film f\n  title \"T\"\nscene a 2s\n  show grid\nscene end 2s\n  claim \"C\"\n  show title\n")), null, cardTmp);
 Assert(cardFilm.Scenes[0].FrameFile is not null && cardFilm.Scenes[1].FrameFile is null, "the title card is not a screenshot");
 var cardEncoder = new SceneEncoder(1280, 720, cardTmp, null);
-Assert(!cardEncoder.Filters(0, cardFilm, cardFilm.Scenes[0]).Contains("s=18x18"), "no cursor is drawn on a real screenshot");
-Assert(cardEncoder.Filters(1, cardFilm, cardFilm.Scenes[1]).EndsWith("[v1];")
+Assert(!cardEncoder.Filters(0, cardFilm).Contains("s=18x18"), "no cursor is drawn on a real screenshot");
+Assert(cardEncoder.Filters(1, cardFilm).EndsWith("[v]")
     && Directory.GetFiles(cardTmp, "text-*.txt").Select(File.ReadAllText).Order().SequenceEqual(["C", "T"]), "the title card has title and claim");
 Directory.Delete(cardTmp, recursive: true);
 
@@ -632,12 +632,36 @@ foreach (var name in new[] { "a", "b", "c" }) File.WriteAllBytes(Path.Combine(jo
 var joinFilm = Renderer.Compile(Model.Build(Parser.Parse(
     "scene a 4s\n  camera push editor\nscene b 4s\n  camera hold\nscene c 4s\n  camera wide\nscene end 2s\n  show title\n")), null, joinTmp);
 var joinEncoder = new SceneEncoder(1280, 720, joinTmp, null);
-var joined = Enumerable.Range(0, 3).Select(i => joinEncoder.Filters(i, joinFilm, joinFilm.Scenes[i])).ToList();
-Assert(joined[0].Contains("fade=t=in:st=0:d=0.3") && !joined[0].Contains("fade=t=out") && joined[0].Contains("[z0]")
-    && !joined[1].Contains("d=0.3:alpha=1") && joined[1].Contains("[z0]trim=start_frame=119")
+var joined = Enumerable.Range(0, 3).Select(i => joinEncoder.Filters(i, joinFilm)).ToList();
+Assert(joined[0].Contains("fade=t=in:st=0:d=0.3") && !joined[0].Contains("fade=t=out") && joined[0].Contains("trim=start_frame=119[last]")
+    && !joined[1].Contains("d=0.3:alpha=1") && !joined[1].Contains("[1:v]") && joinEncoder.MeltingFilters(1, joinFilm).Contains("[1:v]")
     && joined[2].Contains("fade=t=out:st=3.7"), "the window fades only before the first and after the last of its scenes");
 Assert(CameraMove.Shots("hold", 4, new(0, 1.45, 0.25, 0.36)) is [{ Zoom: 1.45 }]
     && CameraMove.Shots("wide", 4, new(3, 1.45, 0.25, 0.36)) is [{ At: 0, Zoom: 1.45 }, { At: 0.3, Zoom: 1 }], "the camera goes on from where it is");
+
+// A film is put together from parts, and only what looks different is drawn again.
+var drawn = 0;
+bool FakeFfmpeg(string arguments)
+{
+    Interlocked.Increment(ref drawn);
+    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(arguments, "\"([^\"]*making-[^\"]*)\""))
+        File.WriteAllText(m.Groups[1].Value, "picture");
+    return true;
+}
+int Drawn(Timeline film)
+{
+    drawn = 0;
+    var list = new SceneParts(new SceneEncoder(1280, 720, joinTmp, null), film, Path.Combine(joinTmp, "parts"), "v", FakeFfmpeg).Make(_ => { });
+    Assert(File.ReadAllLines(list!).Length == 6, "four scenes and two melts are the film");
+    return drawn;
+}
+Assert(Drawn(joinFilm) == 6 && Drawn(joinFilm) == 0, "what is there is not drawn again");
+TimelineScene Said(TimelineScene s) => s with { Caption = "new" };
+Assert(Drawn(joinFilm with { Scenes = [.. joinFilm.Scenes.Select((s, i) => i == 1 ? Said(s) : s)] }) == 2,
+    "a new caption draws its scene and the melt into it, not its neighbours");
+File.WriteAllBytes(Path.Combine(joinTmp, "c.png"), [1]);
+Assert(Drawn(joinFilm) == 4, "a new recording is seen, and what an earlier film had is gone");
+Assert(new SceneParts(joinEncoder, joinFilm, Path.Combine(joinTmp, "none"), "v", _ => false).Make(_ => { }) is null, "a part that fails is no film");
 Directory.Delete(joinTmp, recursive: true);
 
 
@@ -657,12 +681,12 @@ File.WriteAllBytes(Path.Combine(markTmp, "a.mp4"), [0]);
 File.WriteAllText(Mark.FileOf(markTmp, "a"), System.Text.Json.JsonSerializer.Serialize(new[] { new Mark(1, 3, new(0.5, 0.1, 0.1, 0.05)) }));
 var markFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 6s\n  do point at \"x\"\n")), null, markTmp);
 Assert(markFilm.Scenes[0].Marks is [{ From: 1, To: 3, Place.X: 0.5 }]
-    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, markFilm, markFilm.Scenes[0]).Contains("enable='between(t,1,3)'"),
+    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, markFilm).Contains("enable='between(t,1,3)'"),
     "a mark is drawn while it is pointed at");
 File.WriteAllText(Click.FileOf(markTmp, "a"), System.Text.Json.JsonSerializer.Serialize(new[] { new Click(2, 0.5, 0.5) }));
 var clickFilm = Renderer.Compile(Model.Build(Parser.Parse("scene a 6s\n  do click \"x\"\n")), null, markTmp);
 Assert(clickFilm.Scenes[0].Clicks is [{ At: 2 }]
-    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, clickFilm, clickFilm.Scenes[0]).Contains("enable='between(t,2,"), "a click is shown when it was made");
+    && new SceneEncoder(1280, 720, markTmp, null).Filters(0, clickFilm).Contains("enable='between(t,2,"), "a click is shown when it was made");
 Directory.Delete(markTmp, recursive: true);
 
 
