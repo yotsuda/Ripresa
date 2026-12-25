@@ -11,8 +11,10 @@ public static class Check
     // Rough comfortable caption reading speed for Japanese captions.
     private const double MaxCaptionCharsPerSecond = 12.0;
 
+    // A label with a value after it, or the shape of a known key. A label alone ("API key: ", a prompt) and a
+    // value shown as asterisks are no secret.
     internal static readonly Regex SecretPattern = new(
-        @"(?i)(password|passwd|api[_-]?key|secret|token)\s*[:=]|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}");
+        @"(?i)(password|passwd|api[\s_-]?key|secret|token)\s*[:=]\s*[^\s""'*]|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9_-]{20,}");
 
     // Personal data that must not be filmed either: mail addresses and
     // home-directory paths name a real person and a real machine.

@@ -67,6 +67,13 @@ Assert(Check.Run(fast).Any(d => d.Code == "ripresa150"), "unreadable caption war
 // Secrets must not be filmed.
 var secret = Parser.Parse(sample.Replace("show grid", "do type \"password=hunter2\""));
 Assert(Check.Run(secret).Any(d => d.Code == "ripresa160"), "secret in a clause errors");
+foreach (var typed in new[] { "api key: abc123", "here is sk-abcdefghijklmnopqrstuvwxyz123456" })
+    Assert(Check.Run(Parser.Parse(sample.Replace("show grid", $"do type \"{typed}\""))).Any(d => d.Code == "ripresa160"),
+        $"secret errors: {typed}");
+// A prompt that asks for one, and a value shown as asterisks, are not secrets.
+foreach (var shown in new[] { "API key: ", "password: ********" })
+    Assert(!Check.Run(Parser.Parse(sample.Replace("show grid", $"caption \"{shown}\""))).Any(d => d.Code == "ripresa160"),
+        $"no secret: {shown}");
 
 // Unknown clause errors, unknown text never crashes the parser.
 var unknown = Parser.Parse("scene x 1s\n  frobnicate the thing\n");

@@ -1,7 +1,7 @@
 // Composed in Claude Code, 2026-12-24
-// Asked: background music for the film pwsh-story.ripresa (82 seconds), its sections as long as the film's scenes
+// Asked: background music for the film pwsh-story.ripresa (84 seconds), its sections as long as the film's scenes
 // The AI: a light piece in G major for two who share one tune: the vibraphone is the AI, the guitar the person. They take turns, and play together at the end.
-//   A bar is 2 s: Hook 0, Ask 8, Share 22, Secret 32, Typed 42, Edit 54, Install 66, Home 76
+//   A bar is 2 s: Hook 0, Ask 8, Share 24, Secret 34, Typed 44, Edit 56, Install 68, Home 78
 
 octave relative
 

@@ -25,17 +25,12 @@ PowerShell.MCP の動画は今のままで終わり。GitHub には載せず、�
 - 映り込みの検査。抜き出して見たコマにユーザー名とホームのパスは無かったが、全コマは見ておらず、
   `ripresa inspect` (tesseract が要る) も通していない。
 
-Ripresa:
-
-1. VS Code 拡張と MCP サーバーは、コンソール対応の後に作り直していない。入っている古い版は新しい書き方を
-   知らない。`tools/Package-And-Install.ps1` と `tools/Deploy-Mcp.ps1` で更新する。
-2. `samples/pwsh-story/One-Console.lys` の先頭のコメントの秒数が古い (82 秒とあるが 84 秒)。正しくは
-   Hook 0、Ask 8、Share 24、Secret 34、Typed 44、Edit 56、Install 68、Home 78。曲そのものは場面と合っている。
-   Lily# の MCP ツールは、別の曲の上書きと見なして書き換えを断った。
+Ripresa: 残りは無い。VS Code 拡張と MCP サーバー (`%LOCALAPPDATA%\Ripresa\mcp`、Claude Code に `ripresa` の名で
+登録済み) は 2026-12-25 の版。コードを変えたら `tools/Package-And-Install.ps1` と `tools/Deploy-Mcp.ps1` で更新する。
 
 PowerShell.MCP (別のリポジトリ):
 
-3. プロンプトへの答えが 1 文字欠ける不具合の修正 `18303b1` はプッシュ済み。変更履歴の 1.19.0 に入れてあるが、
+- プロンプトへの答えが 1 文字欠ける不具合の修正 `18303b1` はプッシュ済み。変更履歴の 1.19.0 に入れてあるが、
    リリースはしていない。`cmd /c pause` のような外部プログラムと `$Host.UI.RawUI.ReadKey()` は直していない。
 
 ## PowerShell.MCP の動画の作り方
@@ -88,7 +83,9 @@ subst S: <空のフォルダ>
   残した回に空の表になったので、`$errs -match 'Certificate'` に替えた。
 - `record` が成功しても中身が正しいとは限らない。その空の表も「成功」だった。各場面の終わりのコマを見る。
 - 曲の 1 小節は 2 秒。場面の長さを変えるなら 2 秒の倍数にし、曲の区切りと `format` の秒数も合わせる。
-- 打つ文に `api key:` のような形があると check が秘密情報として止める。鍵は作り物を使う。
+- 台本に `api key: abc` や `password=…` のような「名前と値」、`sk-…` のような鍵の形があると、check が秘密情報として
+  止める (ripresa160)。作り物の鍵も、この形にしない。値の無い `API key: ` (尋ねる文) と、`*` で伏せた値は止めない。
+  `ripresa inspect` も同じ決まりでコマを見る。
 
 ## 約束
 
