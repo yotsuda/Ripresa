@@ -76,6 +76,24 @@ scene <name> <seconds>s
   product draws; `beside` tells which one when there are many.
   `do choose "product" from "region" in preview` takes `product` in the list that
   shows `region` now. The film shows the pointer going there.
+- A film of a command-line program happens in real console windows (Windows only):
+  `do console.open "Shell" "pwsh" "-NoProfile" "-NoLogo"` opens one and names it. A storyboard
+  with `console.open` is filmed in consoles only, without VS Code. A window that a program opens
+  itself is awaited with `do wait for console "name"`, which names it. At most two stand side by
+  side, 74 columns wide each: keep commands and output short.
+- `do terminal.open "name" "program" "argument"...` opens a terminal inside VS Code instead,
+  for a film of the editor.
+- `do go to console "name"` (or `go to terminal "name"`) says where the next `type` and `press`
+  arrive; `type` does not press enter, so write `do press "enter"`. A console takes enter, tab,
+  escape, backspace, delete, space, home, end, the arrows, and ctrl with a letter.
+- `do wait for "text" in console "name"` (also `in preview`, `in editor`) goes on when the text is
+  there. Before the scene's first gesture the wait is not filmed; after it, its middle is cut out:
+  tell the viewer so in a caption. Wait for something that is there in every take, on one line of
+  the window, and not already in the command that was typed.
+- `do point at "text" in console "name"` lights up what is written there. Scenes in consoles
+  `show terminal`.
+- A shell's prompt shows the folder it is in, a copy inside the `--out` of `record`. Film to a
+  short path without the user's name, or change the prompt before the first gesture.
 - `camera follow` goes close to what is written, pointed at or clicked, just before
   it happens, and shows the whole window again when nothing comes for a while. Take
   it for most scenes with gestures; `wide` for those that go to and fro between the

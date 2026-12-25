@@ -31,8 +31,12 @@ scene write 14.545s
 
 ## What it can film today
 
-**VS Code extensions, on Windows.** Checking a storyboard and drawing a film from pictures or clips you have
-is plain .NET and ffmpeg, but has been tried on Windows only.
+**VS Code extensions and command-line programs, on Windows.** A command-line program is filmed in ordinary
+console windows, up to two side by side, as in [`pwsh-story`](samples/pwsh-story/pwsh-story.ripresa); that needs
+neither VS Code nor `--extension`. The prompt shows the `--out` folder: choose one without your name in it.
+
+Checking a storyboard and drawing a film from pictures or clips you have is plain .NET and ffmpeg, but has been
+tried on Windows only.
 
 This is a young project, made for its author's own products. The language may still change.
 
