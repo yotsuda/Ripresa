@@ -13,7 +13,7 @@ film lily-stems
   title "Lily# Studio"
   audience "people who play or sing, and developers who want a score they can edit"
   promise "From a recording to a score, and to every part of it alone"
-  format narrated 16:9 110s
+  format narrated 16:9 113s
   narrator aiden
   seed 42
 
@@ -22,7 +22,7 @@ scene hook 7s
   voice "You have a recording of a song. What are the words? And what is the bass playing?"
 
 # One scene from the menu to the reading: a scene begins only when the window stands still.
-scene start 24s
+scene start 27s
   do vscode.command "workbench.action.closeSidebar"
   do vscode.command "notifications.toggleDoNotDisturbMode"
   do vscode.command "notifications.clearAll"
@@ -33,13 +33,14 @@ scene start 24s
   do click "Audio (MP3, WAV"
   do click "Waiting Takes Time.mp3"
   do click "Convert"
+  do wait for "Write the Chart Here"
   do click "Write the Chart Here"
-  voice "Lily Sharp Studio asks before it sends the title and the length to LRCLIB. The words come back, with their times."
+  voice "Lily Sharp Studio asks before it looks the song up in an open lyrics database. The words come back, with their times."
   do click "Fetch Lyrics"
   do click "Use These Words"
   do point at "reading Waiting Takes Time.mp3"
   show editor
-  caption "File > New File > Lily# Score > Audio. Words: LRCLIB"
+  caption "File > New File > Lily# Score > Audio. Words: a lyrics database"
   camera wide
 
 scene score 15s
@@ -48,6 +49,9 @@ scene score 15s
   do vscode.command "notifications.clearAll"
   do open "Waiting Takes Time.lys"
   do wait for "Score:" in preview
+  # Lily# says in the corner that no singing engine is set up, over the words in the preview: it is put away first.
+  do wait for "a singer line is not sung"
+  do vscode.command "notifications.clearAll"
   voice "A minute later the song is a score: the chords, the bass, the drums, and the sung melody with its words under the notes."
   do go before "Pack your bags and leave | this town | I don't wan- na see you | co- ming round No |"
   do point at "Pack your bags and leave | this town | I don't wan- na see you | co- ming round No |" in editor
