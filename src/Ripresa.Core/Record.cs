@@ -188,8 +188,9 @@ public static class Recorder
             }
             var filmed = toFilm.Contains(step.Scene);
             var (place, problem) = camera.Find(step.Gesture!);
-            // Without the camera nothing waits for what the product still has to draw.
-            while (!filmed && place is null && looking.Elapsed < TimeSpan.FromSeconds(15)) (place, problem) = camera.Find(step.Gesture!);
+            // Without the camera nothing waits for what the product still has to draw. With it, a dialog of the
+            // system may open a little late: the film shows the pointer waiting, which is what happened.
+            while (place is null && looking.Elapsed < TimeSpan.FromSeconds(filmed ? 4 : 15)) (place, problem) = camera.Find(step.Gesture!);
             if (place is null) return new(false, problem!);
             // What is pointed at is lit up where it was found: a message that another one still pushes
             // aside is waited for until it lies still.

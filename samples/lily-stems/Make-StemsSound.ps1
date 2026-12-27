@@ -9,7 +9,8 @@
 param(
     [Parameter(Mandatory)] [string] $Take,
     [string] $Storyboard = (Join-Path $PSScriptRoot 'lily-stems.ripresa'),
-    [string] $Out = (Join-Path $PSScriptRoot 'stems.mp3'),
+    # Not beside the storyboard: its folder is what the film opens, and the file would be seen in the dialog.
+    [string] $Out = (Join-Path $PSScriptRoot '..\lily-stems-sound\stems.mp3'),
     [string] $Song = 'Waiting Takes Time',
     # Where the clip shows the number of the bar that plays: width:height:x:y in the clip's pixels
     # (the preview alone in a window of 2852x1606).

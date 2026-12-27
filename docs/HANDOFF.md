@@ -53,7 +53,7 @@
   - `point` の枠は、ペインに隠れた部分を除いた見えている範囲に切り詰める (`WindowText.cs`)。切り詰めるのは `point` だけ:
     メニューは切り詰める親の外に出るので、`click` にも掛けると押せなくなる。
   - 場面は窓が止まっている時にしか始まらない。カーソルが点滅する箱 (歌詞の一覧) は、開いてから閉じるまでを 1 場面に入れる。
-- 録音を楽譜にして、録音をパートに分けて聞かせる動画 (`samples/lily-stems/`、113 秒、声は Aiden) を作った (2026-12-27)。
+- 録音を楽譜にして、録音をパートに分けて聞かせる動画 (`samples/lily-stems/`、105 秒、声は Aiden) を作った (2026-12-27)。
   `lily-sing` の代わり: Lily# は次の版で NEUTRINO を外すので、歌わせる場面をやめ、ステム分離を見せ場にした (オーナーの判断)。
   `samples/lily-sing/` はコミットしていないまま残っている。要らなければ消す。
   - 動画: `samples/ripresa-out/lily-stems/lily-stems-narrated.mp4`、素材: `samples/ripresa-out/lily-stems-take/stems/`
@@ -74,11 +74,20 @@
     項目名「Lily# Score」は画面のままにしている。`lily-story` はまだ「Lily#」のまま。
   - 最後の一言は語尾が上がって終わっていた (オーナーの指摘)。Qwen は文が変わると抑揚も変わる。言い回しを
     いくつか作り、語尾の音の高さを測って、下がって終わる文を選ぶ (今の文は 171→90 Hz)。
-  - `start` は 27 秒: 声が終わってから進捗だけが映る時間を 3 秒ほどにした (最初は 33 秒で、無音の進捗が長かった)。
-    フォルダを選ぶダイアログは出るのが遅れる時があるので、押す前に `do wait for "Write the Chart Here"` で待つ
-    (待たないと「is not to be seen」で撮影が止まる)。
-  - `score` の場面は、歌詞を囲む前に右下の通知「Lily#: a singer line is not sung: no engine is set up」を待って
-    消す (`do wait for` と `notifications.clearAll`、カメラの前)。出るのが遅い回は、プレビューの歌詞に重なった。
+  - `start` は 24 秒: 声が終わってから進捗だけが映る時間を 3 秒ほどにした (最初は 33 秒で、無音の進捗が長かった)。
+    フォルダを選ぶダイアログは出るのが遅れる時がある。`do wait for` で待つと、すぐ出た回もダイアログが 5 秒近く
+    映る (オーナーの指摘) ので、待つ行は置かない。代わりに、撮っている間も押す相手を 4 秒まで探すようにした
+    (`Record.cs`)。それでも出ない回は「the editor did not answer」で撮影が止まるので、撮り直す (3 回に 1 回ほど)。
+    `stems.mp3` は台本のフォルダの外 (`samples/lily-stems-sound/`) に置く: 台本のフォルダは丸ごと写されて動画の
+    中で開かれるので、中にあるとファイルを選ぶダイアログの一覧に映る (オーナーの指摘)。
+  - 再生ボタンの隅のマイクは、歌う声の状態: 歌唱エンジンが無いと赤、歌わせている間は灰色、済むと青。撮影用の
+    VS Code は設定が空なので赤だった (オーナーの指摘)。`ripresa record … --setting <名前>=<値>` を足した
+    (`Program.cs`): 撮影用の VS Code の設定に 1 つ足す。この動画は
+    `--setting "cantoria.diffsinger.voicesFolder=<DiffSinger の声のフォルダ>"` を付けて撮る (英語を歌える声が要る。
+    この PC では Qixuan)。道は PC ごとに違い、ホームの名前を含むので、台本にも文書にも書かない。
+    歌った声は動画では鳴らない (Score の Play を切っているため)。
+  - 歌唱エンジンを渡さずに撮ると、右下に通知「Lily#: a singer line is not sung: no engine is set up」が出て、
+    遅い回はプレビューの歌詞に重なる。`--setting` で声を渡せば出ない (上の項)。
   - 声では LRCLIB の名前を出さず「an open lyrics database」と言う (オーナーの指示)。字幕も「a lyrics database」。
   - Lily# のサイトと README に載せた (`C:\MyProj\LilySharp\site\videos\from-a-recording.mp4` と `.png`、1280×720、crf 27)。
     動画を作り直したら、そちらも作り直してコミットする (表紙の絵は歌詞を囲んだコマ)。

@@ -3,17 +3,20 @@
 # The song is "Waiting Takes Time" by Josh Woodward (https://www.joshwoodward.com/song/WaitingTakesTime), which he
 # gives under Creative Commons Attribution 4.0: the film names him. The recording is not in this repository: download
 # it from that page and put it beside this file as "Waiting Takes Time.mp3". LRCLIB has its words with their times.
-# The camera films no sound. stems.mp3 is what the mixer plays in the scene `stems`, made of the parts Orecchiante
-# wrote (Waiting Takes Time.parts/*.flac) by Make-StemsSound.ps1 -Take <dir>. It goes by the times of the take, so it
-# is made again after every take of that scene, before ripresa render.
+# The camera films no sound. ../lily-stems-sound/stems.mp3 is what the mixer plays in the scene `stems`, made of the
+# parts Orecchiante wrote (Waiting Takes Time.parts/*.flac) by Make-StemsSound.ps1 -Take <dir>. It goes by the times of
+# the take, so it is made again after every take of that scene, before ripresa render. It is not kept in this folder:
+# the film opens this folder, and the file would be seen in the dialog.
 # Film with: ripresa record samples/lily-stems/lily-stems.ripresa --out <dir> --adapter lily --lysc-cli <lysc.exe>
 #   --extension yotsuda.lilysharp --extension yotsuda.lilysharp-soundfont --extension yotsuda.orecchiante --extension yotsuda.cantoria
+#   --setting "cantoria.diffsinger.voicesFolder=<a folder of DiffSinger voices, one of which sings English>"
+# (without a voice the microphone on the Play button is red, and Lily# says in the corner that nothing is sung)
 # <dir> is best on a drive of its own (subst): the system's dialog shows the path of the folder it opens in.
 film lily-stems
   title "Lily# Studio"
   audience "people who play or sing, and developers who want a score they can edit"
   promise "From a recording to a score, and to every part of it alone"
-  format narrated 16:9 113s
+  format narrated 16:9 105s
   narrator aiden
   seed 42
 
@@ -22,7 +25,7 @@ scene hook 7s
   voice "You have a recording of a song. What are the words? And what is the bass playing?"
 
 # One scene from the menu to the reading: a scene begins only when the window stands still.
-scene start 27s
+scene start 24s
   do vscode.command "workbench.action.closeSidebar"
   do vscode.command "notifications.toggleDoNotDisturbMode"
   do vscode.command "notifications.clearAll"
@@ -33,7 +36,6 @@ scene start 27s
   do click "Audio (MP3, WAV"
   do click "Waiting Takes Time.mp3"
   do click "Convert"
-  do wait for "Write the Chart Here"
   do click "Write the Chart Here"
   voice "Lily Sharp Studio asks before it looks the song up in an open lyrics database. The words come back, with their times."
   do click "Fetch Lyrics"
@@ -43,14 +45,12 @@ scene start 27s
   caption "File > New File > Lily# Score > Audio. Words: a lyrics database"
   camera wide
 
-scene score 15s
+scene score 10s
   claim "A sung recording becomes a score with the melody and its words"
   do wait for "by orecchiante" in editor
   do vscode.command "notifications.clearAll"
   do open "Waiting Takes Time.lys"
   do wait for "Score:" in preview
-  # Lily# says in the corner that no singing engine is set up, over the words in the preview: it is put away first.
-  do wait for "a singer line is not sung"
   do vscode.command "notifications.clearAll"
   voice "A minute later the song is a score: the chords, the bass, the drums, and the sung melody with its words under the notes."
   do go before "Pack your bags and leave | this town | I don't wan- na see you | co- ming round No |"
@@ -74,7 +74,7 @@ scene stems 57s
   do click "Audio" in preview
   do point at "vocals" to "drums" in preview
   do click "Mixer" in preview
-  play "stems.mp3"
+  play "../lily-stems-sound/stems.mp3"
   do click "Play from the A flag" in preview
   voice "The voice alone."
   do click "Mixer" in preview after 5s

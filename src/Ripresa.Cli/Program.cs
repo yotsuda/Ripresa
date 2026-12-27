@@ -469,15 +469,19 @@ static bool RunFfmpeg(string arguments, out bool found)
 
 static int Record(string[] args)
 {
-    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>] [--launch] [--extension <id, .vsix or folder>]... [--all]"); return 2; }
+    if (args.Length < 1) { Console.Error.WriteLine("usage: ripresa record <file> --out <dir> [--adapter <name>] [--code <path>] [--launch] [--extension <id, .vsix or folder>]... [--setting <name>=<value>]... [--all]"); return 2; }
     var file = args[0];
     string? outDir = null, codePath = "code";
     string adapterName = "filesystem", soroCli = "soro", lyscCli = "lysc", kakiwariCli = "kakiwari";
     var (launched, all) = (false, false);
     var extensions = new List<string>();
+    // Settings of the editor that are this machine's own, as where a product keeps what it needs: not in a storyboard.
+    var ownSettings = new List<(string Name, string Value)>();
     for (var i = 1; i < args.Length; i++)
     {
         if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+        else if (args[i] == "--setting" && i + 1 < args.Length && args[i + 1].IndexOf('=') is > 0 and var cut)
+        { ownSettings.Add((args[i + 1][..cut], args[i + 1][(cut + 1)..])); i++; launched = true; }
         else if (args[i] == "--launch") launched = true;
         else if (args[i] == "--all") all = true;
         else if (args[i] == "--extension" && i + 1 < args.Length) { extensions.Add(args[++i]); launched = true; }
@@ -537,7 +541,14 @@ static int Record(string[] args)
           "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"
         }
         """;
-    File.WriteAllText(Path.Combine(profileDir, "user-data", "User", "settings.json"), settings);
+    var editorSettings = settings;
+    if (ownSettings.Count > 0)
+    {
+        var merged = System.Text.Json.Nodes.JsonNode.Parse(settings)!.AsObject();
+        foreach (var (name, value) in ownSettings) merged[name] = value;
+        editorSettings = merged.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+    File.WriteAllText(Path.Combine(profileDir, "user-data", "User", "settings.json"), editorSettings);
     if (!launched)
     {
         Console.WriteLine("isolated editor profile -> " + profileDir);
@@ -587,7 +598,7 @@ static int Record(string[] args)
         var film = new FilmedEditor(() => EditorWindow.Open(codePath, profileDir, sandbox, Path.Combine(outDir!, "plan.json"), extensions));
         try
         {
-            var setting = string.Join("\n", "2", settings, adapterName, EditorWindow.Fingerprint(codePath, extensions), Surroundings());
+            var setting = string.Join("\n", "2", editorSettings, adapterName, EditorWindow.Fingerprint(codePath, extensions), Surroundings());
             return Recorder.Run(board, storyboardDir, outDir!, film, env,
                 TimeSpan.FromMinutes(40), adapter, sandbox, film, film.Open, setting, all, Console.WriteLine);
         }
