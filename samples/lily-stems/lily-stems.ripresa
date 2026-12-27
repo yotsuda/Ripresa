@@ -1,4 +1,4 @@
-# A recording becomes a score with its words, and Lily# takes the recording apart: the voice, the bass and the drums
+# A recording becomes a score with its words, and Lily# Studio takes the recording apart: the voice, the bass and the drums
 # are heard alone, beside the notes that were read from them.
 # The song is "Waiting Takes Time" by Josh Woodward (https://www.joshwoodward.com/song/WaitingTakesTime), which he
 # gives under Creative Commons Attribution 4.0: the film names him. The recording is not in this repository: download
@@ -10,7 +10,7 @@
 #   --extension yotsuda.lilysharp --extension yotsuda.lilysharp-soundfont --extension yotsuda.orecchiante --extension yotsuda.cantoria
 # <dir> is best on a drive of its own (subst): the system's dialog shows the path of the folder it opens in.
 film lily-stems
-  title "Lily#"
+  title "Lily# Studio"
   audience "people who play or sing, and developers who want a score they can edit"
   promise "From a recording to a score, and to every part of it alone"
   format narrated 16:9 110s
@@ -34,7 +34,7 @@ scene start 24s
   do click "Waiting Takes Time.mp3"
   do click "Convert"
   do click "Write the Chart Here"
-  voice "Lily Sharp asks before it sends the title and the length to LRCLIB. The words come back, with their times."
+  voice "Lily Sharp Studio asks before it sends the title and the length to LRCLIB. The words come back, with their times."
   do click "Fetch Lyrics"
   do click "Use These Words"
   do point at "reading Waiting Takes Time.mp3"
@@ -93,6 +93,6 @@ scene stems 57s
 
 scene closing 7s
   claim "From a recording to a score, and to every part of it alone"
-  voice "From a recording to a score, and to every part of it. Lily Sharp."
+  voice "From a recording to a score, and to every part of it. Lily Sharp Studio."
   show title
   expect title visible
