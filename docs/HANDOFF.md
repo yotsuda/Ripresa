@@ -53,6 +53,28 @@
   - `point` の枠は、ペインに隠れた部分を除いた見えている範囲に切り詰める (`WindowText.cs`)。切り詰めるのは `point` だけ:
     メニューは切り詰める親の外に出るので、`click` にも掛けると押せなくなる。
   - 場面は窓が止まっている時にしか始まらない。カーソルが点滅する箱 (歌詞の一覧) は、開いてから閉じるまでを 1 場面に入れる。
+- 録音を楽譜にして、録音をパートに分けて聞かせる動画 (`samples/lily-stems/`、110 秒、声は Aiden) を作った (2026-12-27)。
+  `lily-sing` の代わり: Lily# は次の版で NEUTRINO を外すので、歌わせる場面をやめ、ステム分離を見せ場にした (オーナーの判断)。
+  `samples/lily-sing/` はコミットしていないまま残っている。要らなければ消す。
+  - 動画: `samples/ripresa-out/lily-stems/lily-stems-narrated.mp4`、素材: `samples/ripresa-out/lily-stems-take/stems/`
+    (`subst S:` で `lily-stems-take` を S: にして `--out S:\stems` で撮った)。仕上げは `--format narrated` を付ける。
+  - 曲は Josh Woodward の "Waiting Takes Time" (CC BY 4.0、https://www.joshwoodward.com/song/WaitingTakesTime)。
+    動画の字幕に題名、作者、ライセンスを出している。録音はリポジトリに入れていない (`.gitignore`)。
+    LRCLIB に時刻つきの詞がある (8523556) ので「Use These Words」でそのまま入る。
+  - カメラは音を撮らない。ミキサーが鳴らす音は `samples/lily-stems/Make-StemsSound.ps1 -Take <dir>` が `stems.mp3` に組む。
+    どのパートが鳴るかは台本の `stems` の操作と撮った時刻 (`frames/stems.times.json`) から、録音のどこを鳴らすかは
+    映像の小節番号の表示が変わる時刻と `.orecchiante.json` の小節の始まりから決める。プレビューは、鳴るパートを
+    変えるたびに 0.25 秒ほど止まるので、区間ごとに合わせ直す (最初は 1 つのずれで全体を置いて、後ろほど音が先に出た)。
+    小節番号の位置 (`-BarShown`) は、プレビューを全幅にした 2852x1606 の絵の座標。配置を変えたら直す。
+    `stems` の場面を撮り直したら、仕上げの前に作り直す。譜面の音 (Score の Play) を先に切るのは、鳴る音を
+    録音だけにして組めるようにするため。
+  - `stems` の場面はプレビューを全幅にし (`toggleMaximizeEditorGroup`)、ミキサーは操作のたびに開いて閉じる。
+    ミキサーは譜面に重なり、動かす手段が Ripresa に無い。閉じている間に譜面の再生を見せる。
+  - `start` は 24 秒: 操作が終わってから進捗だけが映る時間を 3 秒ほどにした (前は 33 秒で、無音の進捗が長かった)。
+  - 音は耳で聞いていない (区間ごとの音量と、組んだ音の位置が画面の小節と合うことをコマで見た)。
+  - `do click … after 6s` を足した (`Gestures.cs`): 前の操作から、その秒数だけ間を空ける。point、click、choose に付く。
+  - 絵だけのボタンは、同じ言葉を書いたボタンが見えている時、ツールチップの言葉で指せる (`WindowText.cs`):
+    ミキサーを開くと Score の「Play」が見えるので、再生は `do click "Play from the A flag" in preview` と書く。
 
 ## 残っていること
 

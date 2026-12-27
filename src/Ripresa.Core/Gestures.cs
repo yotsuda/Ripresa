@@ -12,6 +12,7 @@ namespace Ripresa.Core;
 //   click "text" [beside "text"] [in preview | in editor]
 //   right-click "text" [beside "text"] [in preview | in editor]
 //   choose "text" from "what the list shows" [in preview | in editor]
+//   point, click and choose may end in `after 6s`: so long after the gesture before
 // select and go choose the place; type and press act on the place chosen last
 // in the same scene. point lights up what is written somewhere in the window, or
 // the whole column of a table that has it for its name. click and choose use what
@@ -31,7 +32,7 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     {
         var (all, waits) = (new List<Gesture>(), 0);
         foreach (var clause in scene.FindAll("do"))
-            if (Of(clause) is { } gesture) { all.Add(gesture with { Pause = waits * Awaited.Seen }); waits = 0; }
+            if (Of(clause) is { } gesture) { all.Add(gesture with { Pause = gesture.Pause + waits * Awaited.Seen }); waits = 0; }
             else if (all.Count > 0 && Awaited.Of(clause.RestText) is not null) waits++;
         if (waits > 0) all[^1] = all[^1] with { After = waits * Awaited.Seen + Awaited.Read };
         return all;
@@ -62,6 +63,17 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     public static Gesture? Of(Clause clause)
     {
         var words = clause.RestText.Trim();
+        // `after 6s`: what is seen and heard now is left alone for that long first.
+        if (Later.Match(words) is not { Success: true } later) return Written(words);
+        return Written(words[..later.Index]) is { InWindow: true } held
+            && double.TryParse(later.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds is > 0 and <= 120
+                ? held with { Pause = seconds } : null;
+    }
+
+    private static readonly Regex Later = new(@" after (\d+(?:\.\d+)?)s$");
+
+    private static Gesture? Written(string words)
+    {
         if (Spanning.Match(words) is { Success: true } s)
             return Clause.Unquote(s.Groups[1].Value) is { Length: > 0 } first && Clause.Unquote(s.Groups[2].Value) is { Length: > 0 } last
                 ? new("point", s.Groups[3].Success ? s.Groups[3].Value : null, first, 1) { To = last } : null;

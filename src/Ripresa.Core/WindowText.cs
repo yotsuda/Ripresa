@@ -168,6 +168,8 @@ public sealed class WindowText(int port)
           // A button that shows a picture has its name for those who cannot see it.
           if (!hits.length) hits = seen(e => plain(e.getAttribute('aria-label')) === text);
           if (!hits.length) hits = seen(e => plain(e.textContent).includes(text));
+          // Two buttons of one name: the one with the picture is told by what it says when the mouse rests on it.
+          if (!hits.length) hits = seen(e => plain(e.getAttribute('title')).includes(text));
           hits = hits.filter(e => !hits.some(o => o !== e && e.contains(o)));
           if (column) return hits.map(hit => {
             for (let cell = hit; cell && cell !== doc.body; cell = cell.parentElement) {

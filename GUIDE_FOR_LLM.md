@@ -80,6 +80,11 @@ scene <name> <seconds>s
   product draws; `beside` tells which one when there are many.
   `do choose "product" from "region" in preview` takes `product` in the list that
   shows `region` now. The film shows the pointer going there.
+  A button that shows only a picture is named by its accessible name (`"Mixer"`), or,
+  when a button with that word written on it is in sight too, by words of its tooltip
+  (`do click "Play from the A flag" in preview`).
+  `do click "S" beside "bass" in preview after 6s` leaves what is seen and heard
+  alone for six seconds first: a part of a song is listened to before the next one.
 - A film of a command-line program happens in real console windows (Windows only):
   `do console.open "Shell" "pwsh" "-NoProfile" "-NoLogo"` opens one and names it. A storyboard
   with `console.open` is filmed in consoles only, without VS Code. A window that a program opens
