@@ -116,7 +116,7 @@ public static class Check
                 {
                     if (Gesture.Of(action) is not { } gesture)
                         diags.Add(At(action.Node, "ripresa190", Severity.Error,
-                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", go to terminal \"name\", go to console \"name\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
+                            "Write it as: select \"text\", select line \"text\", go after \"text\", go before \"text\", go to terminal \"name\", go to console \"name\", type \"text\", press \"ctrl+x\", press \"ctrl+x\" 3 times, point at \"text\" in preview, point at column \"name\" in preview, point at \"text\" to \"text\" in preview, click \"text\" beside \"text\" in preview, right-click \"text\", or choose \"text\" from \"what the list shows\" in preview."));
                     else if (gesture.ChoosesPlace) chosen = true;
                     else if (!chosen && !gesture.InWindow)
                         diags.Add(At(action.Node, "ripresa191", Severity.Error,

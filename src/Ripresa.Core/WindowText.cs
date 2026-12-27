@@ -89,7 +89,7 @@ public sealed class WindowText(int port)
     {
         var surface = sought.Target;
         var targets = JsonNode.Parse(await Http.GetStringAsync($"http://127.0.0.1:{port}/json/list"))!.AsArray();
-        var search = JsonSerializer.Serialize(new { text = sought.Text, column = sought.Column, beside = sought.Beside, from = sought.From, act });
+        var search = JsonSerializer.Serialize(new { text = sought.Text, column = sought.Column, beside = sought.Beside, from = sought.From, to = sought.To, pointed = sought.Action == "point", act });
         var window = await Evaluate(Page(targets), $$"""
             (() => { {{Finder}}
               const shown = [...document.querySelectorAll('iframe.webview')].map(f => ({ src: f.src, r: f.getBoundingClientRect(), v: f.checkVisibility({ visibilityProperty: true }) }));
@@ -130,7 +130,16 @@ public sealed class WindowText(int port)
     // column has cells right under it that begin and end where its own cell does: so
     // it is told from the same word elsewhere, whatever the table is made of.
     private const string Finder = """
-        const find = (doc, { text, column, beside, from, act }, width, height) => {
+        const find = (doc, { text, column, beside, from, to, pointed, act }, width, height) => {
+          if (to) {
+            // As one reads: line by line, and from the left in a line.
+            const order = (a, b) => Math.abs(a.y - b.y) > Math.min(a.h, b.h) / 2 ? a.y - b.y : a.x - b.x;
+            const first = find(doc, { text, pointed }, width, height).sort(order)[0];
+            const last = first && find(doc, { text: to, pointed }, width, height).filter(r => order(r, first) >= 0).sort(order)[0];
+            if (!last) return [];
+            const x = Math.min(first.x, last.x), y = Math.min(first.y, last.y);
+            return [{ x, y, w: Math.max(first.x + first.w, last.x + last.w) - x, h: Math.max(first.y + first.h, last.y + last.h) - y }];
+          }
           const plain = s => (s || '').replace(/\s+/g, ' ').trim();
           // VS Code draws its menus in a root of their own.
           const within = root => [...root.querySelectorAll('*')].flatMap(e => e.shadowRoot ? [e, ...within(e.shadowRoot)] : [e]);
@@ -177,7 +186,19 @@ public sealed class WindowText(int port)
           }).filter(Boolean);
           const things = new Set(hits.map(e => e.closest('button, a, [role=tab], [role=button]') || e));
           return [...things].filter(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
-            .map(e => e.getBoundingClientRect())
+            // What a pane cuts off is not seen: a frame goes around the part inside everything that holds it.
+            // (Not for what is pressed: a menu lies outside what holds it.)
+            .map(e => {
+              const whole = e.getBoundingClientRect();
+              if (!pointed) return whole;
+              let { left, top, right, bottom } = whole;
+              for (let p = e.parentElement; p; p = p.parentElement) {
+                const style = doc.defaultView.getComputedStyle(p), o = p.getBoundingClientRect();
+                if (style.overflowX !== 'visible') [left, right] = [Math.max(left, o.left), Math.min(right, o.right)];
+                if (style.overflowY !== 'visible') [top, bottom] = [Math.max(top, o.top), Math.min(bottom, o.bottom)];
+              }
+              return right > left && bottom > top ? { x: left, y: top, left, top, width: right - left, height: bottom - top } : whole;
+            })
             .filter(r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.left < width && r.top < height)
             .map(r => ({ x: r.x, y: r.y, w: Math.min(r.width, width - r.x), h: Math.min(r.height, height - r.y) }));
         };

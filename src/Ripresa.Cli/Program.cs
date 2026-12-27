@@ -531,7 +531,7 @@ static int Record(string[] args)
           "workbench.startupEditor": "none", "workbench.tips.enabled": false, "workbench.activityBar.location": "hidden",
           "chat.disableAIFeatures": true, "extensions.ignoreRecommendations": true,
           "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
-          "window.menuStyle": "custom", "files.simpleDialog.enable": true,
+          "window.menuStyle": "custom", "window.dialogStyle": "custom",
           "terminal.integrated.gpuAcceleration": "off", "terminal.integrated.fontSize": 17, "terminal.integrated.cursorBlinking": false,
           "terminal.integrated.confirmOnExit": "never", "terminal.integrated.shellIntegration.enabled": false,
           "files.hotExit": "off", "update.mode": "none", "telemetry.telemetryLevel": "off"

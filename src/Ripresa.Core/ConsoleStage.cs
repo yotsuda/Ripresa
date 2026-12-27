@@ -207,7 +207,7 @@ public sealed class ConsoleStage : IScreenshotter, IClipCamera, IDisposable
             foreach (var window in _windows)
             {
                 var picture = $"{pngPath}.{pictures.Count}.png";
-                if (EditorWindow.Ffmpeg(["-filter_complex", Source(window), "-frames:v", "1", picture]) is { } problem) return problem;
+                if (EditorWindow.Still(Source(window), picture) is { } problem) return problem;
                 pictures.Add(picture);
             }
             var (width, height, slots) = Layout();

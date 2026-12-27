@@ -151,6 +151,7 @@ public static class Recorder
         var photographed = new HashSet<string>();
         var answered = new HashSet<int>();
         var marks = new List<Mark>();                // of the scene being filmed
+        var pointedLast = -2;                        // the step that pointed last
         var clicks = new List<Click>();
         var hands = new List<Hand>();
         var handsSeen = new HashSet<int>();
@@ -190,6 +191,14 @@ public static class Recorder
             // Without the camera nothing waits for what the product still has to draw.
             while (!filmed && place is null && looking.Elapsed < TimeSpan.FromSeconds(15)) (place, problem) = camera.Find(step.Gesture!);
             if (place is null) return new(false, problem!);
+            // What is pointed at is lit up where it was found: a message that another one still pushes
+            // aside is waited for until it lies still.
+            for (var i = 0; filmed && step.Gesture!.Action == "point" && i < 6; i++)
+            {
+                Thread.Sleep(400);
+                if (camera.Find(step.Gesture).Place is not { } later || later == place) break;
+                place = later;
+            }
             // The request says when: a little later than planned if the editor was busy.
             var from = double.TryParse(Written(Path.Combine(markers, $"step-{step.Index}.request")),
                 System.Globalization.CultureInfo.InvariantCulture, out var at) ? at : step.Beats![0];
@@ -205,6 +214,9 @@ public static class Recorder
                 }
                 return new(true, step.Gesture.Action == "choose" ? $"chose \"{step.Gesture.Text}\"" : $"clicked \"{step.Gesture.Text}\"");
             }
+            // Two things pointed at one after the other belong together: the first stays lit until the second goes out.
+            if (marks.Count > 0 && pointedLast == step.Index - 1) marks[^1] = marks[^1] with { To = from + step.Beats![1] - step.Beats[0] };
+            pointedLast = step.Index;
             marks.Add(new(from, from + step.Beats![1] - step.Beats[0], place));
             File.WriteAllText(Mark.FileOf(frames, step.Scene), JsonSerializer.Serialize(marks));
             return new(true, $"pointed at \"{step.Gesture.Text}\"");

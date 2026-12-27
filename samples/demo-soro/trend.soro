@@ -1,4 +1,4 @@
-table orders from orders.csv
+table orders from "orders.csv"
   col qty : int
   col price : USD
   col amount = qty * price

@@ -13,7 +13,46 @@
   - 動画: `samples/ripresa-out/pwsh-story/pwsh-story-narrated.mp4`
   - 素材: `samples/ripresa-out/pwsh-story-console-take/` (`frames/` と `events.jsonl`)
   - `pwsh-story-take/` は VS Code の中で撮った前の版。今の台本には使えない。
-- Lily# の紹介動画の撮り直しは別の PC で進める。ここでは扱わない。
+- Lily# の紹介動画 (`samples/lily-story/`、92.7 秒、声は Aiden) をこの PC でも撮った (2026-12-25)。台本は変えていない。
+  - 動画: `samples/ripresa-out/lily-story/lily-story-narrated.mp4`、素材: `samples/ripresa-out/lily-story-take/`
+  - 撮り方は台本の先頭の行。`--lysc-cli` は Lily# の `LilySharp.Cli/bin/Release/net10.0/win-x64/lysc.exe`。
+    拡張は入っている `yotsuda.lilysharp` 0.19.0、`lilysharp-soundfont` 1.0.1、`orecchiante` 0.18.0。撮影は約 3 分。
+  - 音は耳で聞いていない。`ripresa inspect` は通していない。別の PC での撮り直しとの関係はオーナーに確かめる。
+- Soro の紹介動画 (`samples/soro-story.ripresa`、104 秒、声は Aiden) を今の Soro で撮り直した (2026-12-25)。
+  - 動画: `samples/ripresa-out/soro-story/soro-story-narrated.mp4`、素材: `samples/ripresa-out/soro-story-take/`
+  - 撮り方は台本の先頭の行。`--soro-cli` は Soro の `Soro.Cli/bin/Release/net10.0/win-x64/soro.exe`、拡張は入っている
+    `yotsuda.soro` (オーナーが Soro の `tools/Package-And-Install.ps1` で入れる)。
+  - `samples/demo-soro/` の本は `from "orders.csv"` と引用符つきにした。今の Soro は引用符の無いファイル名を誤りにする。
+  - 曲 `One-Question-on-Cue.lys` は書き直していない。見せ場の時刻は曲と 0.3 秒以内 (ピボット 33.4 秒に対し曲は 33.7 秒)。
+  - 音は耳で聞いていない (長さと音量だけ見た)。`ripresa inspect` は通していない。
+- 歌入りの曲を楽譜にして、訳して歌わせる動画 (`samples/lily-sing/`、122 秒、声は Aiden) を作った (2026-12-25、同じ日に作り直した)。
+  - 動画: `samples/ripresa-out/lily-sing/lily-sing-narrated.mp4`、素材: `samples/ripresa-out/lily-sing-take/sing/`
+    (`subst S:` でその上のフォルダを S: にして `--out S:\sing` で撮った。ファイルを選ぶダイアログに出力先の道が映る)。
+  - 曲は O Christmas Tree (旋律は伝承、英語の詞も伝承)。読ませた録音は市販の CD の物で、リポジトリに入れない
+    (`samples/lily-sing/.gitignore`。タグは題名だけにした)。動画では録音を鳴らしていない。
+    最初の Amazing Grace (Ani DiFranco) は崩して歌う録音で、読み取った旋律が原曲に聞こえず、やめた。
+    曲を選ぶ時は、読み取った歌の音符を原曲と突き合わせる。
+  - LRCLIB にこの録音の詞は無い。題名だけで探すと時刻の無い詞 (Julia Cole) が返り、前奏に言葉が乗ってしまう。
+    動画は「Choose Another…」で時刻つきの詞 (Hannah's Yard、伝承の詞) を選ぶ。これだと 1 番がきれいに読める。
+  - `ja/O-Christmas-Tree-ja.lys` は 1 番だけの日本語版。Lily# の MCP (`lysc mcp`) で書いた。訳は Claude。読み違えた音を
+    直し、ドラムを外し、前奏は 1 小節にした (台本と譜面の先頭に書いてある)。`ja/sung.mp3` はそれを NEUTRINO の MERROW に
+    歌わせた音 (拡張の `server/lysc.exe` で `lysc wav --soundfont <sf3> --singer <cantoria> --voice neutrino/MERROW <lys>`。
+    開発ビルドの lysc は横に `lysc-render.js` が無く sf3 を読めない)。
+  - 公開の前に確かめること: NEUTRINO と MERROW の利用規約とクレジットの書き方、編曲 (ベース、ドラム) を写した譜面を
+    載せてよいか、Lily# が譜面の先頭に書く「LRCLIB の詞を公開しない」の注意書きとの兼ね合い。音は耳で聞いていない。
+  - システムのダイアログを撮れるようにした (`src/Ripresa.Core/SystemDialog.cs`、`EditorWindow.cs`)。ファイルやフォルダを
+    尋ねる Windows のダイアログは別の窓なので、窓ごとに別撮りして場面の絵の中央に重ねる。`do click "名前"` は、
+    その名前のボタンがあれば押し、無ければファイル名の欄に書く (一覧の項目は外から選べなかった)。左のフォルダ欄は
+    撮影者の名前や個人のフォルダが出るので、いつもぼかす。`files.simpleDialog.enable` は設定から外した。
+    `window.dialogStyle: custom` は残した: 質問のダイアログ (TaskDialog) は窓の取り込みが失敗する (0x80070057)。
+    `lily-story` はこの変更の後に撮り直していない (フォルダを選ぶ所が本物のダイアログに変わる)。
+  - `do point at` は、指す物が動かなくなるまで待つようにした (`Record.cs`)。通知が別の通知に押されて枠がずれていた。
+  - `do point at "A" to "B" [in preview|in editor]` を足した (`Gestures.cs`、`WindowText.cs`)。読む順で最初の A から、
+    その後の B までを 1 つの枠で囲む。プレビューの歌詞は音節ごとに別の文字なので、1 行を囲むのに使う。
+  - `point at` を続けて書くと、枠は一緒に光り、一緒に消える (`Record.cs`、`Encode.cs`)。前は片方がもう片方を暗くした。
+  - `point` の枠は、ペインに隠れた部分を除いた見えている範囲に切り詰める (`WindowText.cs`)。切り詰めるのは `point` だけ:
+    メニューは切り詰める親の外に出るので、`click` にも掛けると押せなくなる。
+  - 場面は窓が止まっている時にしか始まらない。カーソルが点滅する箱 (歌詞の一覧) は、開いてから閉じるまでを 1 場面に入れる。
 
 ## 残っていること
 
@@ -76,6 +115,10 @@ subst S: <空のフォルダ>
 
 ## つまずいた所
 
+- `ffmpeg timed out`: 2 つの原因があった。(1) ffmpeg 9.0 は、動かない窓の写真を 1 枚書いた後も次のコマを待って
+  終わらない。写真が書き終わったら Ripresa が終わらせるようにした (`EditorWindow.Still`)。コンソールの撮影も同じ
+  道を通るが、直した後のコンソールの撮影は試していない。(2) CPU がほかの仕事で埋まっていると、場面の変換が 3 分を
+  超える。撮影の前に CPU が静かなことを確かめる。
 - `files of an earlier recording are still in use`: `<out>/sandbox` を使っているプロセスが残っている。
   前回は、手で開いて試した Claude Code の窓だった。
 - AI の答えとコマンドは撮るたびに変わる。待つ文字は、どう答えても出る物にする (`17 characters`、ログの時刻など)。

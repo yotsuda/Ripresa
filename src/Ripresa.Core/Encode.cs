@@ -97,22 +97,31 @@ public sealed class SceneEncoder(int width, int height, string textDirectory, st
 
     // What is pointed at stays as it is inside a frame, and the rest of the window
     // is darkened. Drawn on the window's picture, so it goes with the camera.
+    // Marks that are lit at the same time are lit together: each would darken the other.
     private static string Marks(TimelineScene scene, int w, int h)
     {
+        var together = new List<List<Mark>>();
+        foreach (var mark in scene.Marks ?? [])
+            if (together.Count > 0 && mark.From < together[^1].Max(m => m.To)) together[^1].Add(mark);
+            else together.Add([mark]);
         var all = new StringBuilder();
-        foreach (var (mark, k) in (scene.Marks ?? []).Select((m, k) => (m, k)))
+        foreach (var (marks, k) in together.Select((m, k) => (m, k)))
         {
             const int margin = 12, radius = 16, line = 7;
-            var (cx, cy) = ((mark.Place.X + mark.Place.W / 2) * w, (mark.Place.Y + mark.Place.H / 2) * h);
-            var (hw, hh) = (mark.Place.W * w / 2 + margin, mark.Place.H * h / 2 + margin);
-            // How far a pixel is from the frame's inner edge.
-            var far = $"hypot(max(abs(X-{N(cx)})-{N(hw - radius)},0),max(abs(Y-{N(cy)})-{N(hh - radius)},0))-{radius}";
+            // How far a pixel is from the inner edge of the nearest frame.
+            var far = marks.Select(mark =>
+            {
+                var (cx, cy) = ((mark.Place.X + mark.Place.W / 2) * w, (mark.Place.Y + mark.Place.H / 2) * h);
+                var (hw, hh) = (mark.Place.W * w / 2 + margin, mark.Place.H * h / 2 + margin);
+                return $"hypot(max(abs(X-{N(cx)})-{N(hw - radius)},0),max(abs(Y-{N(cy)})-{N(hh - radius)},0))-{radius}";
+            }).Aggregate((a, b) => $"min({a},{b})");
+            var (from, to) = (marks.Min(m => m.From), marks.Max(m => m.To));
             string Lit(int value) => $"'if(lt({far},{line}),{value},0)'";
             all.Append($"[q{k}];color=c=black:s={w}x{h}:r=30:d=0.1,trim=end_frame=1,format=gbrap," +
                 $"geq=r={Lit(255)}:g={Lit(196)}:b={Lit(45)}:a='if(lt({far},0),0,if(lt({far},{line}),255,115))'," +
                 $"loop=loop=-1:size=1,trim=duration={N(scene.Seconds)}," +
-                $"fade=t=in:st={N(mark.From)}:d=0.25:alpha=1,fade=t=out:st={N(Math.Max(mark.From, mark.To - 0.25))}:d=0.25:alpha=1[k{k}];" +
-                $"[q{k}][k{k}]overlay=format=auto:enable='between(t,{N(mark.From)},{N(mark.To)})'");
+                $"fade=t=in:st={N(from)}:d=0.25:alpha=1,fade=t=out:st={N(Math.Max(from, to - 0.25))}:d=0.25:alpha=1[k{k}];" +
+                $"[q{k}][k{k}]overlay=format=auto:enable='between(t,{N(from)},{N(to)})'");
         }
         return all.ToString();
     }

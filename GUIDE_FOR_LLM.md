@@ -72,6 +72,10 @@ scene <name> <seconds>s
   text is seen once in the `preview` (or `editor`); part of a longer one will do.
   `do point at column "amount" in preview` lights up a whole column of a table,
   from its name down.
+  `do point at "Chris" to "ing" in preview` lights up everything from the first
+  "Chris" to the next "ing" after it, as one reads: a line of words under the notes.
+  Two `point at` one after the other stay lit together: the same thing in the text
+  and in the preview. What a pane cuts off is left out of the frame.
 - `do click "▸" beside "2025-02" in preview` presses the mouse on what the
   product draws; `beside` tells which one when there are many.
   `do choose "product" from "region" in preview` takes `product` in the list that

@@ -8,6 +8,7 @@ namespace Ripresa.Core;
 //   go to terminal "name" | go to console "name"
 //   type "text"   | press "ctrl+shift+up" [4 times]
 //   point at [column] "text" [in preview | in editor | in console "name"]
+//   point at "text" to "text" [in preview | in editor]
 //   click "text" [beside "text"] [in preview | in editor]
 //   right-click "text" [beside "text"] [in preview | in editor]
 //   choose "text" from "what the list shows" [in preview | in editor]
@@ -23,6 +24,8 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     public double After { get; init; }
     // The console window it is meant for, when it says one.
     public string? Console { get; init; }
+    // Of a point: the text it reaches to. It begins at the first `Text` and ends at the next `To` after it, as one reads.
+    public string? To { get; init; }
 
     public static List<Gesture> In(Scene scene)
     {
@@ -43,6 +46,10 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     private static readonly Regex Pointing = new(
         """^point at (?:(column) )?("(?:[^"\\]|\\.)*")(?: in (?:(preview|editor)|console ("(?:[^"\\]|\\.)*")))?$""");
 
+    // From one text to another: what lies between them is lit up as one.
+    private static readonly Regex Spanning = new(
+        """^point at ("(?:[^"\\]|\\.)*") to ("(?:[^"\\]|\\.)*")(?: in (preview|editor))?$""");
+
     private const string Quoted = "\"((?:[^\"\\\\]|\\\\.)*)\"";
     private static readonly Regex Using = new($"^(?:(right-)?click {Quoted}(?: beside {Quoted})?|choose {Quoted} from {Quoted})(?: in (preview|editor))?$");
 
@@ -55,6 +62,9 @@ public sealed record Gesture(string Action, string? Target, string Text, int Tim
     public static Gesture? Of(Clause clause)
     {
         var words = clause.RestText.Trim();
+        if (Spanning.Match(words) is { Success: true } s)
+            return Clause.Unquote(s.Groups[1].Value) is { Length: > 0 } first && Clause.Unquote(s.Groups[2].Value) is { Length: > 0 } last
+                ? new("point", s.Groups[3].Success ? s.Groups[3].Value : null, first, 1) { To = last } : null;
         if (Pointing.Match(words) is { Success: true } p)
             return Clause.Unquote(p.Groups[2].Value) is { Length: > 0 } thing
                 ? new("point", p.Groups[3].Success ? p.Groups[3].Value : null, thing, 1, p.Groups[1].Success)
